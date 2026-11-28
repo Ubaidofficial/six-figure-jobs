@@ -5,7 +5,7 @@
 // pollution) is cleaned automatically instead of failing the workflow.
 // Applies by default; pass --dry-run to preview.
 import { prisma } from '../lib/prisma'
-import { cleanApplyUrlForSource, isAggregatorApplyUrl, unwrapRedirectUrl } from '../lib/jobs/applyUrl'
+import { applySiteOf, cleanApplyUrlForSource, isAggregatorApplyUrl, unwrapRedirectUrl } from '../lib/jobs/applyUrl'
 import { processLocation } from '../lib/ingest'
 import { normalizeRole } from '../lib/normalizers/role'
 import { duplicateJobIdsToExpire } from '../lib/jobs/crossSourceDuplicates'
@@ -25,12 +25,19 @@ async function main() {
     where: { isExpired: false, applyUrl: { not: null } },
     select: { id: true, applyUrl: true, url: true, source: true },
   })
+  // Which source and host the cleared links came from, so the writer that keeps storing them can be found (101 were
+  // cleared between two runs on 2026-11-28 although every ingest path cleans the link; the log names none).
+  const sanitizedFrom = new Map<string, { count: number; example: string }>()
   for (const j of withApply) {
     const cur = j.applyUrl as string
     if (!isAggregatorApplyUrl(cur, j.source) && unwrapRedirectUrl(cur) === cur) continue
     const cleaned = cleanApplyUrlForSource(j.source, cur, j.url)
     if (cleaned === cur) continue
     apptySanitized++
+    const key = `${j.source} → ${applySiteOf(cur) ?? 'unknown host'}`
+    const seen = sanitizedFrom.get(key)
+    if (seen) seen.count++
+    else sanitizedFrom.set(key, { count: 1, example: j.id })
     if (!DRY) await prisma.job.update({ where: { id: j.id }, data: { applyUrl: cleaned, updatedAt: new Date() } })
   }
 
@@ -159,6 +166,9 @@ async function main() {
   console.log(`[remediate] company websites corrected: ${websitesFixed} of ${toCorrect.length} listed`)
 
   console.log(`[remediate] apply-url sanitized: ${apptySanitized}, deduped(expired): ${deduped}, 401k-fixed: ${planFixed}, inverted-fixed: ${invertedFixed}${DRY ? '  [DRY RUN]' : ''}`)
+  for (const [key, { count, example }] of [...sanitizedFrom].sort((a, b) => b[1].count - a[1].count).slice(0, 10)) {
+    console.log(`           - ${count}× ${key} (e.g. ${example})`)
+  }
   await prisma.$disconnect()
 }
 
