@@ -20,6 +20,11 @@ const SCRAPER_CRAWLERS = ['CCBot', 'Bytespider', 'Diffbot', 'ImagesiftBot', 'Omg
 // named here skip them. Pages themselves are not affected.
 const NO_PREVIEW_IMAGES = 'Disallow: /*/opengraph-image'
 
+// Signed-in pages: all noindex, but every job page links to its /account/kit/<slug> page, which redirects to
+// /sign-in?callbackUrl=..., so Google spent two requests per job on them (Search Console, 2026-11-28: they fill much of
+// the 1,087 "Excluded by 'noindex' tag" pages) even though the links are rel="nofollow". No public page starts with these.
+const PRIVATE_PAGES = ['Disallow: /account/', 'Disallow: /sign-in']
+
 // Only the index plus the jobs sitemap (for Google Jobs discovery). Child sitemaps are discovered through the index.
 function buildSitemapLines(): string[] {
   return [
@@ -42,6 +47,7 @@ export async function GET() {
     'Disallow: /search',
     'Disallow: /api/',
     'Disallow: /ubaid93/',
+    ...PRIVATE_PAGES,
     '',
     'User-agent: GPTBot',
     'Disallow: /api/',
@@ -63,6 +69,7 @@ export async function GET() {
     'Disallow: /search',
     'Disallow: /api/',
     'Disallow: /ubaid93/',
+    ...PRIVATE_PAGES,
     NO_PREVIEW_IMAGES,
     '',
     ...SCRAPER_CRAWLERS.map((bot) => `User-agent: ${bot}`),
@@ -73,6 +80,7 @@ export async function GET() {
     'Disallow: /search',
     'Disallow: /api/',
     'Disallow: /ubaid93/',
+    ...PRIVATE_PAGES,
     NO_PREVIEW_IMAGES,
     '',
     ...buildSitemapLines(),
