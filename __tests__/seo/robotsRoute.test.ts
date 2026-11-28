@@ -75,6 +75,19 @@ describe('robots route sitemap declarations', () => {
     for (const rule of ['Disallow: /search', 'Disallow: /api/', 'Disallow: /ubaid93/']) expect(ai).toContain(rule)
   })
 
+  it('keeps crawlers off the signed-in pages, and only those', async () => {
+    const body = await (await GET()).text()
+    const groups = body.split(/\n\s*\n/)
+    for (const g of [groups[0], groups.find((x) => x.includes('User-agent: AhrefsBot'))!, groups.find((x) => x.includes('User-agent: PerplexityBot'))!]) {
+      expect(g).toContain('Disallow: /account/')
+      expect(g).toContain('Disallow: /sign-in')
+    }
+    // Public pages stay crawlable for Google.
+    for (const path of ['/jobs', '/job/', '/company/', '/remote', '/salary', '/blog']) {
+      expect(groups[0]).not.toMatch(new RegExp(`^Disallow: ${path}`, 'm'))
+    }
+  })
+
   it('returns a full disallow on staging', async () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'https://staging.6figjobs.com'
 
