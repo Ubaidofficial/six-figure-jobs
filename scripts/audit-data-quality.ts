@@ -24,7 +24,7 @@ async function main() {
   checks.push({
     name: 'apply_url_aggregator_or_redirect',
     bad: badApply.length,
-    sample: badApply.slice(0, 5).map((j) => `${j.id} → ${j.applyUrl}`),
+    sample: badApply.slice(0, 5).map((j) => `${j.id} [${j.source}] → ${j.applyUrl}`),
   })
 
   // 2. No retirement-plan amounts (401k/403b/457b) masquerading as salaries.
