@@ -72,6 +72,8 @@ jobs:
     if: needs.deploy.outputs.triggered == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      mode: ${{ steps.follow.outputs.mode }}
     steps:
       # Polls the deployment every 30 seconds until Openship reports it ready (builds took 4-6.5 minutes in November
       # 2026). Prints only the status and Openship's error code: Actions logs are public in this repository, and
@@ -162,3 +164,84 @@ jobs:
             sleep 60
           done
           echo "/api/health stayed healthy for 25 minutes after the deploy was requested."
+
+  # The post-merge SEO check of the live site (moved here from seo-gates.yml on 2026-11-29). It starts once the watch has
+  # seen the deployment ready, or after the 25-minute fallback watch when OPENSHIP_API_TOKEN is missing, instead of after
+  # a fixed 6-minute wait that could meet the previous release (builds took 4-6.5 minutes in November). It does not run
+  # when the deployment failed or was cancelled (the previous release is still live), nor when the merge changed only
+  # Markdown, docs or other workflows (the files SEO Gates skips on pull requests). A newer merge cancels a running proof.
+  seo-production-proof:
+    name: SEO Production Proof
+    needs: watch
+    if: needs.watch.outputs.mode == 'ready' || needs.watch.outputs.mode == 'fallback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: seo-production-proof
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Did the merge change site code?
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "push" ]; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD~1 HEAD)
+          printf '%s\n' "$changed"
+          site=$(printf '%s\n' "$changed" | grep -v -E '\.md$|^docs/|^\.github/workflows/' || true)
+          proof=$(printf '%s\n' "$changed" | grep -x -E '\.github/workflows/(seo-gates|deploy-openship)\.yml' || true)
+          if [ -n "${site}${proof}" ]; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only Markdown, docs or other workflows changed; no production proof needed."
+          fi
+
+      - name: Setup Node
+        if: steps.paths.outputs.site == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.paths.outputs.site == 'true'
+        run: npm ci
+
+      - name: Strict sitemap validation (production)
+        if: steps.paths.outputs.site == 'true'
+        run: |
+          ATTEMPTS=8
+          DELAY_SECONDS=90
+
+          # The new release starts with empty page caches and warms the busiest pages first. Checking during that window
+          # met crawlers on cold pages and helped push job pages to 26 s (2026-11-12), so give it 2 minutes.
+          echo "Waiting 2 minutes for the new release to warm up..."
+          sleep 120
+
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            echo "Production SEO proof attempt ${attempt}/${ATTEMPTS}"
+
+            # Meant as 2 requests at a time: right after a deploy most pages are cold, and parallel cold renders on top of
+            # crawler traffic ran it out of memory (2026-11-11) and slowed visitors' pages (2026-11-12). The npm script
+            # sets SEO_CONCURRENCY=4 itself, which wins over this value, so it runs 4 at a time (as it did in seo-gates.yml).
+            if SEO_BASE_URL="${SITE_URL}" SEO_SAMPLE_PER_SITEMAP=1000 SEO_STRICT=1 SEO_CONCURRENCY=2 npm run seo:validate:strict; then
+              echo "Production SEO proof passed."
+              exit 0
+            fi
+
+            if [ "$attempt" -eq "$ATTEMPTS" ]; then
+              echo "Production SEO proof failed after retries."
+              exit 1
+            fi
+
+            echo "Retrying in ${DELAY_SECONDS}s..."
+            sleep "$DELAY_SECONDS"
+          done
