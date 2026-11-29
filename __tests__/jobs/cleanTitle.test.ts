@@ -19,6 +19,12 @@ describe('cleanJobTitle', () => {
     ['Nurse Practitioner | $140,000 - $160,000', null, 'Nurse Practitioner'],
     ['Data Engineer - $165K/yr', null, 'Data Engineer'],
     ['Controller---Manufacturing---Up to $150k', 'Dallas, TX', 'Controller - Manufacturing'],
+    // Live, 2026-11-29 quality snapshot (odd_title, freehire): hourly pay at the end was not read as pay.
+    ['Clinical Services Director - Fully Remote | Up to $120/hr', null, 'Clinical Services Director - Fully Remote'],
+    // Variants of the same hourly suffix.
+    ['Nurse Practitioner - $85-$95 an hour', null, 'Nurse Practitioner'],
+    ['Staff Pharmacist (Remote) - $70/hour', null, 'Staff Pharmacist (Remote)'],
+    ['Locum Physician ($150 per hour)', null, 'Locum Physician'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -32,6 +38,7 @@ describe('cleanJobTitle', () => {
     'Head of $1B Fund Operations',
     'Manager (Team of 12k users)',
     'VP, Sales (EMEA)',
+    'HR Business Partner - 24/7 Operations',
   ])('leaves "%s" alone', (title) => {
     expect(cleanJobTitle(title)).toBe(title)
   })
