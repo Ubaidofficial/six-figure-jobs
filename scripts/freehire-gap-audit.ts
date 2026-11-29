@@ -54,7 +54,7 @@ export function classifyFreehireJob(job: FreehireJob): { reason: GapReason; deta
   if (getMinimumSalaryRejection({ salaryMin: e.salary_min, salaryMax: e.salary_max, salaryCurrency: currency })) {
     return { reason: 'below-gate', detail: currency }
   }
-  if (isAnnualizedHourlyPay(job, e.salary_min, e.salary_max ?? null)) return { reason: 'hourly-pay', detail: currency }
+  if (isAnnualizedHourlyPay(job, e.salary_min)) return { reason: 'hourly-pay', detail: currency }
   // The link is not checked: the public search this reads leaves it empty (it comes from /data/jobs, see fetchOriginalLink).
   return freehireListing(job) ? { reason: 'ok', detail: '' } : { reason: 'unusable-record', detail: '' }
 }

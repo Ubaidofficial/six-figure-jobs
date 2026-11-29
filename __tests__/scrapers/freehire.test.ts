@@ -186,6 +186,14 @@ describe('mapFreehireJob', () => {
       expect(mapped).toMatchObject({ salaryMin: 165000, salaryMax: 204000 })
     })
 
+    // Real records flagged by the first rule (top of the range matched too), 2026-11-29 dry run.
+    it.each([
+      ['Risk Manager', '<p>Expected Salary: $158k-$208k/year ($76-$100/hour).</p>', 158000, 208000],
+      ['Senior Controls Engineer', '<p>Base pay $52.88 to $62.50 per hour ($110,000 to $130,000 annually at 40 hours per week)</p>', 110000, 130000],
+    ])('keeps "%s": a yearly range with its hourly equivalent', (title, description, min, max) => {
+      expect(hourly(title, description, min, max)).toMatchObject({ salaryMin: min, salaryMax: max })
+    })
+
     it('keeps a job whose hourly text does not match the yearly figure', () => {
       expect(hourly('Pediatrician', '<p>$0.00 - $0.00 per hour</p>', 252762, 316000)).not.toBeNull()
     })
