@@ -7,12 +7,16 @@ name: freehire daily sync
 # sync, the queue is drained at most INDEXING_API_DAILY_LIMIT URLs a day (only that step gets the Google credentials).
 # It also refreshes the listing slices and runs the data-quality self-heal: the three steps that used to run in the
 # "Scheduled Job Scraper" workflow, which is no longer needed for jobs now that freehire is the source.
-# Note: GitHub disables scheduled workflows after 60 days with no repository activity.
 
 on:
-  schedule:
-    # Every hour; the plan job below decides what runs (scripts/freehire-plan.js). GitHub starts scheduled runs hours
-    # late and drops some (2026-11-12: the 11:17 and 17:17 runs never started), so fixed times were not reliable.
+  # No GitHub `schedule:` since 2026-11-29 (owner's request): a cron job on the owner's VPS starts this workflow every
+  # hour through the API with planned=true (see that input below), which the plan job treats exactly like a scheduled run.
+  # GitHub's own hourly cron ran as well until then and doubled the runs (~48 a day instead of 24): GitHub starts
+  # scheduled runs hours late and drops some (2026-11-12: the 11:17 and 17:17 runs never started; 2026-11-13: one run in
+  # 13 hours), which is why the VPS cron was added; it fired every hour without a gap from 2026-11-23 to 2026-11-29.
+  # If the VPS cron stops, nothing runs on its own: restore `schedule: - cron: "17 * * * *"` here (the conditions below
+  # still accept github.event_name == 'schedule').
+  # Each hourly run, the plan job decides what runs (scripts/freehire-plan.js):
     # - full run (every step below): when no full run started in the last 11.5 hours (twice a day since 2026-11-25; it was 20)
     # - light run, 5.5+ hours after the last sync (owner's request 2026-11-12: new jobs within hours, not once a day):
     #   the freehire sync over the last 18 hours, a 1,000-job closed check, the self-heal and the slices. Measured
@@ -21,9 +25,6 @@ on:
     #   at the end ("rate limit after the sync"): that is freehire's 300-a-minute window. The key's 10,000-a-day quota
     #   ended with the owner's plan of 2026-11-22 (no daily cap since).
     # - otherwise nothing (the run takes a few seconds)
-    # On 2026-11-13 GitHub created only one of these hourly runs in 13 hours, so a cron job outside GitHub (the
-    # owner's VPS) also starts this workflow every hour through the API with planned=true; see that input below.
-    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       planned:
