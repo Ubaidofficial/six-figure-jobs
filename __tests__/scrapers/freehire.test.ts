@@ -162,6 +162,35 @@ describe('mapFreehireJob', () => {
     expect(mapFreehireJob({ ...job, enrichment: null })).toBeNull()
   })
 
+  describe('hourly pay freehire multiplied out to a year', () => {
+    // Real records, 2026-11-29: freehire sends the posting's hourly rate × 1,920 hours with salary_period 'year'.
+    const hourly = (title: string, description: string, salary_min: number, salary_max: number) =>
+      mapFreehireJob({ ...job, title, description, enrichment: { ...job.enrichment!, salary_min, salary_max } })
+
+    it.each([
+      ['Clinical Services Director - Fully Remote | Up to $120/hr', '<p>Compensation: $100&#8211;$120/hour</p>', 192000, 230400],
+      ['Finance Specialist - Fully Remote | Up to $85/hr', '<p>Part-time, flexible hours.</p>', 163200, 163200],
+      ['Full Stack DevOps Engineer', '<p>Pay: $55.00 to $65.00/hour, W2.</p>', 105600, 124800],
+      ['NJ Remote Mental Health Therapist', '<p>Earn $60-70/Hr seeing clients from home.</p>', 115200, 153600],
+      ['Relief Oncology Nurse Navigator (RN)', '<p>Pay range: $81.59 - $108.12 per hour</p>', 156653, 207590],
+      ['Orlando BMW Master Technician $50-$65 an hr', '<p>Great shop.</p>', 104000, 135200],
+      ['Pilot Pod Engineer L2', '<p>Role Location Hourly Salary Range California $66 to $76 Colorado $66 to $76</p>', 126720, 145920],
+      ['Strategic Revenue Program Lead', '<p>Hourly pay: $65-$75hr Worksite: remote</p>', 124800, 144000],
+      ['Mexican Spanish Voice Actor - Expert', '<p>Hourly contractor. Paid $175 USD per finished hour.</p>', 336000, 336000],
+    ])('skips "%s"', (title, description, min, max) => {
+      expect(hourly(title, description, min, max)).toBeNull()
+    })
+
+    it('keeps a yearly salary that only mentions an hourly rate for something else', () => {
+      const mapped = hourly('Senior Engineer', '<p>Base salary $165,000 - $204,000. Overtime for on-call is paid at $75/hr.</p>', 165000, 204000)
+      expect(mapped).toMatchObject({ salaryMin: 165000, salaryMax: 204000 })
+    })
+
+    it('keeps a job whose hourly text does not match the yearly figure', () => {
+      expect(hourly('Pediatrician', '<p>$0.00 - $0.00 per hour</p>', 252762, 316000)).not.toBeNull()
+    })
+  })
+
   it.each([
     ['USD', 99_999, 100_000],
     ['GBP', 74_999, 75_000],
