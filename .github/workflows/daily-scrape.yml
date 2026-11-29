@@ -267,7 +267,8 @@ jobs:
     name: Production SEO Proof
     needs: scrape
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, not 20: the noindex guard runs 2 requests at a time (about twice as long as at 4), with up to 2 attempts.
+    timeout-minutes: 30
     if: needs.scrape.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run != 'true')
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -311,7 +312,9 @@ jobs:
             echo "SEO validation attempt ${attempt}/${ATTEMPTS}"
             echo "Production base URL: ${PRODUCTION_SITE_URL}"
 
-            if SEO_BASE_URL="${PRODUCTION_SITE_URL}" SEO_URL_RETRY_ATTEMPTS=4 SEO_URL_RETRY_DELAY_MS=1500 npm run seo:validate:strict; then
+            # 2 requests at a time, not the npm script's default 4: this checks the live site, where parallel cold renders
+            # on top of crawler traffic ran it out of memory (2026-11-11) and slowed visitors' pages (2026-11-12).
+            if SEO_BASE_URL="${PRODUCTION_SITE_URL}" SEO_URL_RETRY_ATTEMPTS=4 SEO_URL_RETRY_DELAY_MS=1500 SEO_CONCURRENCY=2 npm run seo:validate:strict; then
               echo "SEO noindex guard passed."
               exit 0
             fi
