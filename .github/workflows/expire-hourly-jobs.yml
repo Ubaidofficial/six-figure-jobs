@@ -1,0 +1,43 @@
+name: expire hourly freehire jobs
+
+# Manual only. Expires live freehire jobs whose yearly pay is an hourly rate multiplied out
+# (scripts/expireHourlyFreehireJobs.ts). A dry run by default: it lists every job it would expire. Tick "apply" to expire.
+# Not in the freehire-reload group: a sync never brings these jobs back (mapFreehireJob skips them) and only refreshes
+# jobs that are not expired, and sharing the group let each hourly sync cancel a waiting run (2026-11-29).
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Expire the jobs (leave off for a dry run)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: expire-hourly-jobs
+  cancel-in-progress: false
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npx prisma generate
+      - name: Database target guard
+        env:
+          EXPECTED_DB_TARGET_FINGERPRINT: ${{ vars.PRODUCTION_DB_TARGET_FINGERPRINT }}
+        run: npm run scrape:db-target
+      - name: Expire hourly jobs
+        run: npx tsx scripts/expireHourlyFreehireJobs.ts ${{ inputs.apply && '--apply' || '' }}
