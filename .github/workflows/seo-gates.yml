@@ -1,9 +1,24 @@
 name: SEO Gates
 
+# To save Actions minutes (since 2026-11-29): nothing runs when a change touches only Markdown, docs or other
+# workflows (the site neither builds nor reads them; CI still runs the changelog gate), and the local gates run on pull
+# requests and by hand only, not again on the merge into main, which carries the code the pull request just passed.
 on:
   pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.github/workflows/**"
+      - ".github/workflows/seo-gates.yml"
   push:
     branches: [main]
+    paths: # same list as pull_request
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.github/workflows/**"
+      - ".github/workflows/seo-gates.yml"
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +31,7 @@ env:
 jobs:
   seo-local-gates:
     name: SEO Local Gates
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -99,7 +115,6 @@ jobs:
   seo-production-proof:
     name: SEO Production Proof
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: seo-local-gates
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
