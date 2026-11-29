@@ -1,9 +1,13 @@
 name: CI
 
+# Pull requests only (since 2026-11-29, to save Actions minutes): a merge into main re-ran the same checks on the code
+# the pull request had just passed. A newer push to a pull request cancels the run for the older one.
 on:
   pull_request:
-  push:
-    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   audit:
