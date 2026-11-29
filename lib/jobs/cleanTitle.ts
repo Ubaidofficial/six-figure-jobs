@@ -8,7 +8,8 @@
 // since the 2026-11-24 dry run: "AI Engineer South London Hybrid £100-150k" lost only "-150k".)
 const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 // "to $120k" and "from $150k" are pay too (the 2026-11-24 dry run left "Audit Senior ... - Public - to").
-const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year)|per year|a year|base|DOE))?`
+// Hourly pay is pay too: "Up to $120/hr", "$85-$95 an hour" (2026-11-29 quality snapshot, odd_title).
+const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
 const HAS_PAY_MARK = /[$£€]|\d\s?[kKmM]\b/
