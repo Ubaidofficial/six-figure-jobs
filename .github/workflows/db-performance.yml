@@ -1,0 +1,45 @@
+name: database performance
+
+# Manual only, read-only. Explains why the site's listing queries are slow: runs the site's own queries for the US country
+# page and /jobs, then EXPLAIN (ANALYZE, BUFFERS) on each statement, plus database settings, table and index sizes and use,
+# vacuum/analyze times and connections (scripts/explainSlowQueries.ts). Every statement is a SELECT or EXPLAIN inside one
+# READ ONLY transaction with a 60-second statement timeout. EXPLAIN ANALYZE executes each SELECT once, one at a time, so a
+# run costs the database about what a few page loads cost. Same production-database fingerprint guard as db-audit.yml.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  explain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Database target guard
+        env:
+          EXPECTED_DB_TARGET_FINGERPRINT: ${{ vars.PRODUCTION_DB_TARGET_FINGERPRINT }}
+        run: npm run scrape:db-target
+
+      - name: Performance report (read-only)
+        env:
+          # Makes lib/prisma emit query events (the script records the SQL); no query takes 10 minutes, so none is logged.
+          SLOW_QUERY_LOG_MS: "600000"
+          PRISMA_CONNECTION_LIMIT: "2"
+        run: npx tsx scripts/explainSlowQueries.ts
