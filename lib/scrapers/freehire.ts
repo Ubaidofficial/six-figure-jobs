@@ -298,7 +298,7 @@ export function applicationDeadline(raw: string | null | undefined): Date | null
 export const MAX_REPOSTS = 10
 
 // freehire turns an hourly rate into a yearly figure and labels it 'year': "$100–$120/hour" arrives as 192,000-230,400
-// (1,920 hours; 2,080 accepted too). 127 of 2,000 recent USD $100k+ records, 2026-11-29, mostly part-time expert work.
+// (1,920 hours; 2,080 accepted too). 148 of 2,000 recent USD $100k+ records, 2026-11-29, mostly part-time expert work.
 const HOURS_PER_YEAR = [1920, 2080]
 // "/hr", "75hr", "an hour", "per finished hour", "hourly".
 const HOURLY_MARKER = /(?:\/\s*h(?:ou)?r\b|(?<=\d)\s?hrs?\b|\b(?:an?|per)\s+(?:\w+\s+)?h(?:ou)?r\b|\bhourly\b)/gi
@@ -306,8 +306,10 @@ const HOURLY_MARKER = /(?:\/\s*h(?:ou)?r\b|(?<=\d)\s?hrs?\b|\b(?:an?|per)\s+(?:\
 /**
  * True when freehire's yearly pay is an hourly rate the posting states, multiplied out. Such a job does not pay a
  * six-figure salary, so it is not published (the same rule as payEvidence, which never reads hourly pay).
+ * Only the bottom counts: freehire's bottom is always the lowest rate × 1,920. Matching the top as well flagged yearly
+ * salaries that give an hourly equivalent, "$158k-$208k/year ($76-$100/hour)" (100 × 2,080 = 208,000), 2026-11-29.
  */
-export function isAnnualizedHourlyPay(job: Pick<FreehireJob, 'title' | 'description'>, salaryMin: number, salaryMax: number | null): boolean {
+export function isAnnualizedHourlyPay(job: Pick<FreehireJob, 'title' | 'description'>, salaryMin: number): boolean {
   const text = decodeJobHtmlEntities(`${job.title ?? ''} ${(job.description ?? '').replace(/<[^>]+>/g, ' ')}`)
   for (const marker of text.matchAll(HOURLY_MARKER)) {
     // The amounts next to the marker: "$100–$120/hour", "$60-70/Hr", "Hourly Salary Range California $70.00 - 75.00".
@@ -315,7 +317,7 @@ export function isAnnualizedHourlyPay(job: Pick<FreehireJob, 'title' | 'descript
     for (const n of near.match(/\d[\d,]*(?:\.\d+)?/g) ?? []) {
       const rate = Number(n.replace(/,/g, ''))
       if (!(rate > 0 && rate < 1000)) continue
-      if (HOURS_PER_YEAR.some((h) => [salaryMin, salaryMax].some((pay) => pay != null && Math.abs(rate * h - pay) <= 2))) return true
+      if (HOURS_PER_YEAR.some((h) => Math.abs(rate * h - salaryMin) <= 2)) return true
     }
   }
   return false
@@ -349,7 +351,7 @@ export function freehireListing(
     currency = c
     salaryMin = e.salary_min
     salaryMax = e.salary_max ?? null
-    if (isAnnualizedHourlyPay(job, salaryMin, salaryMax)) return null
+    if (isAnnualizedHourlyPay(job, salaryMin)) return null
   } else {
     const pay = readPayFromDescription(job.description, { countries: job.countries, location: job.location })
     if (!pay || !FREEHIRE_MARKETS.some((m) => m.currency === pay.currency)) return null

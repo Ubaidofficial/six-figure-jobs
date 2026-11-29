@@ -33,7 +33,7 @@ async function main() {
       const min = job.minAnnual ?? job.salaryMin
       const max = job.maxAnnual ?? job.salaryMax
       if (min == null) continue
-      if (!isAnnualizedHourlyPay({ title: job.title, description: job.descriptionHtml }, Number(min), max == null ? null : Number(max))) continue
+      if (!isAnnualizedHourlyPay({ title: job.title, description: job.descriptionHtml }, Number(min))) continue
       toExpire.push(job.id)
       console.log(`${job.id} | ${job.title} — ${job.company} | ${min}-${max ?? ''}`)
     }
