@@ -267,8 +267,7 @@ jobs:
     name: Production SEO Proof
     needs: scrape
     runs-on: ubuntu-latest
-    # 30, not 20: the noindex guard runs 2 requests at a time (about twice as long as at 4), with up to 2 attempts.
-    timeout-minutes: 30
+    timeout-minutes: 20
     if: needs.scrape.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run != 'true')
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
