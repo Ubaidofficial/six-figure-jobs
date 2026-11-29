@@ -1,13 +1,17 @@
 name: deploy (Openship)
 # A push to main calls the project's Openship incoming webhook (Source & Triggers > Webhooks), which deploys the
 # six-figure-jobs service only (never the whole project: a project-level deploy once started containers without the
-# saved database variables). It then watches /api/health while Openship builds and switches, and fails if the site
-# stops answering 200. Nothing here proves the NEW version is live: /api/health answers 200 on the old one too.
+# saved database variables). It then follows that deployment in Openship's API until it is ready (about 4-7 minutes)
+# and checks /api/health once it is; a failed deployment fails this run, so the owner is emailed (on 2026-11-29 the
+# deploy of #281 failed in Openship's image step while the old health-only watch reported success).
 #
-# Needs two repository secrets (Settings > Secrets and variables > Actions):
+# Needs repository secrets (Settings > Secrets and variables > Actions):
 #   OPENSHIP_DEPLOY_URL    the webhook address
 #   OPENSHIP_DEPLOY_TOKEN  its bearer token
-# Without them the workflow only prints a warning, so merging it changes nothing until the secrets exist.
+#   OPENSHIP_API_TOKEN     an Openship API token that can read deployments (sent as "Authorization: Bearer")
+# Without the first two the workflow only prints a warning. Without OPENSHIP_API_TOKEN, or if Openship refuses it, the
+# watch falls back to the old 25-minute /api/health watch, which cannot tell the new version from the old one and costs
+# about 26 Actions minutes per merge. Openship's address is vars.OPENSHIP_API_URL, else https://deploy.ubaid.stream.
 # Run it by hand from the Actions tab (workflow_dispatch) to test.
 on:
   push:
@@ -32,6 +36,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       triggered: ${{ steps.trigger.outputs.triggered }}
+      deployment: ${{ steps.trigger.outputs.deployment }}
     steps:
       - name: Trigger the Openship deploy
         id: trigger
@@ -50,7 +55,12 @@ jobs:
           head -c 500 /tmp/openship-response.txt || true
           echo
           case "$status" in
-            2*) echo "triggered=true" >> "$GITHUB_OUTPUT" ;;
+            2*)
+              echo "triggered=true" >> "$GITHUB_OUTPUT"
+              # Openship answers {"data":{"action":"deploy","ref":"dep_..."}}: the deployment the watch follows.
+              deployment=$(jq -r '.data.ref // empty' /tmp/openship-response.txt 2>/dev/null || true)
+              case "$deployment" in dep_*) echo "deployment=${deployment}" >> "$GITHUB_OUTPUT" ;; esac
+              ;;
             *)
               echo "::error::Openship did not accept the deploy request (HTTP ${status}). Check the webhook, its token and the Openship server."
               exit 1
@@ -63,7 +73,76 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Watch /api/health while Openship builds and switches
+      # Polls the deployment every 30 seconds until Openship reports it ready (builds took 4-6.5 minutes in November
+      # 2026). Prints only the status and Openship's error code: Actions logs are public in this repository, and
+      # Openship's error message can name internal hosts.
+      - name: Follow the Openship deployment
+        id: follow
+        env:
+          OPENSHIP_API_TOKEN: ${{ secrets.OPENSHIP_API_TOKEN }}
+          OPENSHIP_API_URL: ${{ vars.OPENSHIP_API_URL || 'https://deploy.ubaid.stream' }}
+          DEPLOYMENT: ${{ needs.deploy.outputs.deployment }}
+        run: |
+          fallback() {
+            echo "::warning::$1; falling back to the 25-minute /api/health watch."
+            echo "mode=fallback" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          [ -n "$OPENSHIP_API_TOKEN" ] || fallback "OPENSHIP_API_TOKEN is not set"
+          [ -n "$DEPLOYMENT" ] || fallback "Openship's webhook answer named no deployment"
+          deadline=$((SECONDS + 1800))
+          last=""
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            code=$(curl -sS -o /tmp/deployment.json -w '%{http_code}' -m 30 \
+              -H "Authorization: Bearer ${OPENSHIP_API_TOKEN}" "${OPENSHIP_API_URL}/api/deployments/${DEPLOYMENT}") || code=000
+            case "$code" in
+              200) ;;
+              401|403|404) fallback "Openship's API answered HTTP ${code} for ${DEPLOYMENT} (check OPENSHIP_API_TOKEN and OPENSHIP_API_URL)" ;;
+              *) echo "::warning::Openship's API answered HTTP ${code}; retrying in 30 s"; sleep 30; continue ;;
+            esac
+            status=$(jq -r '(.data // .).status // empty' /tmp/deployment.json)
+            if [ "$status" != "$last" ]; then
+              echo "$(date -u +%H:%M:%S) ${DEPLOYMENT}: ${status:-no status}"
+              last="$status"
+            fi
+            case "$status" in
+              ready)
+                echo "mode=ready" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              cancelled|canceled|superseded)
+                echo "::warning::Openship deployment ${DEPLOYMENT} was ${status}; the previous release stays live."
+                echo "mode=cancelled" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              failed|error)
+                error_code=$(jq -r '(.data // .).errorCode // empty' /tmp/deployment.json)
+                echo "::error::Openship deployment ${DEPLOYMENT} ${status}${error_code:+ (${error_code})}. The previous release stays live. Read the error on the deployment in Openship, then run a service-scoped Deploy of six-figure-jobs."
+                exit 1
+                ;;
+            esac
+            sleep 30
+          done
+          echo "::error::Openship deployment ${DEPLOYMENT} was not ready after 30 minutes (last status: ${last:-none})."
+          exit 1
+
+      - name: Check /api/health on the new release
+        if: steps.follow.outputs.mode == 'ready'
+        run: |
+          for try in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 "${SITE_URL}/api/health" || echo 000)
+            if [ "$code" = "200" ]; then
+              echo "/api/health answered 200 with the new release live."
+              exit 0
+            fi
+            echo "::warning::/api/health answered ${code} (try ${try} of 5)"
+            sleep 30
+          done
+          echo "::error::/api/health did not answer 200 after the deployment became ready. If the app points at the wrong database, run Apply environment on the service."
+          exit 1
+
+      - name: Watch /api/health while Openship builds and switches (fallback)
+        if: steps.follow.outputs.mode == 'fallback'
         run: |
           # A build took about 10 minutes on 2026-11-14; watch for 25. Three failures in a row fail the job.
           deadline=$((SECONDS + 1500))
