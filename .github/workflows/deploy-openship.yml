@@ -229,9 +229,9 @@ jobs:
           for attempt in $(seq 1 "$ATTEMPTS"); do
             echo "Production SEO proof attempt ${attempt}/${ATTEMPTS}"
 
-            # Meant as 2 requests at a time: right after a deploy most pages are cold, and parallel cold renders on top of
-            # crawler traffic ran it out of memory (2026-11-11) and slowed visitors' pages (2026-11-12). The npm script
-            # sets SEO_CONCURRENCY=4 itself, which wins over this value, so it runs 4 at a time (as it did in seo-gates.yml).
+            # 2 requests at a time: right after a deploy most pages are cold, and parallel cold renders on top of crawler
+            # traffic ran it out of memory (2026-11-11) and slowed visitors' pages (2026-11-12). The npm script defaults
+            # SEO_CONCURRENCY to 4 only when it is unset, so this value is used (it ran at 4 until 2026-11-29).
             if SEO_BASE_URL="${SITE_URL}" SEO_SAMPLE_PER_SITEMAP=1000 SEO_STRICT=1 SEO_CONCURRENCY=2 npm run seo:validate:strict; then
               echo "Production SEO proof passed."
               exit 0
