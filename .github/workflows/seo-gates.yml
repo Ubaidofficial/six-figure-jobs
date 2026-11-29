@@ -3,17 +3,10 @@ name: SEO Gates
 # To save Actions minutes (since 2026-11-29): nothing runs when a change touches only Markdown, docs or other
 # workflows (the site neither builds nor reads them; CI still runs the changelog gate), and the local gates run on pull
 # requests and by hand only, not again on the merge into main, which carries the code the pull request just passed.
+# The post-merge check of the live site, "SEO Production Proof", runs in deploy-openship.yml once the deployment is ready.
 on:
   pull_request:
     paths:
-      - "**"
-      - "!**/*.md"
-      - "!docs/**"
-      - "!.github/workflows/**"
-      - ".github/workflows/seo-gates.yml"
-  push:
-    branches: [main]
-    paths: # same list as pull_request
       - "**"
       - "!**/*.md"
       - "!docs/**"
@@ -25,13 +18,9 @@ concurrency:
   group: seo-gates-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  PRODUCTION_SITE_URL: ${{ vars.PRODUCTION_SITE_URL || 'https://www.sixfigurejobs.net' }}
-
 jobs:
   seo-local-gates:
     name: SEO Local Gates
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -111,52 +100,3 @@ jobs:
           if [ -f /tmp/seo-next-start.pid ]; then
             kill "$(cat /tmp/seo-next-start.pid)" || true
           fi
-
-  seo-production-proof:
-    name: SEO Production Proof
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Strict sitemap validation (production)
-        run: |
-          ATTEMPTS=8
-          DELAY_SECONDS=90
-
-          # Railway builds the merge for about 4 minutes and starts with empty page caches (the cache lives on its disk),
-          # then warms the busiest pages. Checking during that window met crawlers on cold pages and helped push job
-          # pages to 26 s (2026-11-12). Start after the new deploy is up and warm.
-          echo "Waiting 6 minutes for the deploy to finish and warm up..."
-          sleep 360
-
-          for attempt in $(seq 1 "$ATTEMPTS"); do
-            echo "Production SEO proof attempt ${attempt}/${ATTEMPTS}"
-
-            # 2 requests at a time, not the default 12: right after a deploy most pages are cold, and parallel cold
-            # renders on top of crawler traffic ran it out of memory (2026-11-11) and slowed visitors' pages (2026-11-12).
-            if SEO_BASE_URL="${PRODUCTION_SITE_URL}" SEO_SAMPLE_PER_SITEMAP=1000 SEO_STRICT=1 SEO_CONCURRENCY=2 npm run seo:validate:strict; then
-              echo "Production SEO proof passed."
-              exit 0
-            fi
-
-            if [ "$attempt" -eq "$ATTEMPTS" ]; then
-              echo "Production SEO proof failed after retries."
-              exit 1
-            fi
-
-            echo "Retrying in ${DELAY_SECONDS}s..."
-            sleep "$DELAY_SECONDS"
-          done
