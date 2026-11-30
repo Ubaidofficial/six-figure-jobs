@@ -25,18 +25,44 @@ const isProductionRuntime = process.env.NODE_ENV === 'production'
  * reads through the database's public port, and the running app keeps the private address.
  */
 export function pickDatabaseUrl(env: Record<string, string | undefined>): string {
-  const buildUrl = buildDatabaseUrl(env)
-  if (buildUrl) return buildUrl
+  return buildDatabaseUrl(env) || runtimeDatabaseUrl(env)
+}
+
+function runtimeDatabaseUrl(env: Record<string, string | undefined>): string {
   const preferDatabaseUrl = env.NODE_ENV !== 'production' || env.PRISMA_PREFER_DATABASE_URL === '1'
   return preferDatabaseUrl
     ? env.DATABASE_URL || env.POSTGRES_PRISMA_URL || ''
     : env.POSTGRES_PRISMA_URL || env.DATABASE_URL || ''
 }
 
-/** BUILD_DATABASE_URL while `next build` runs (credentials encoded, see encodeUrlCredentials), else ''. */
+/**
+ * The URL for `next build`, else ''. With BUILD_DATABASE_HOST (the public "host:port", not a secret) it is the running
+ * app's own URL with only the address replaced, so the build logs in with the credentials that already work at
+ * runtime and no second copy of the password exists. Otherwise BUILD_DATABASE_URL, credentials encoded. Once its
+ * encoding was fixed, BUILD_DATABASE_URL failed on 2026-11-30 with "the provided database credentials for `sixfig`
+ * are not valid": its password was not the database's.
+ */
 function buildDatabaseUrl(env: Record<string, string | undefined>): string {
-  const raw = env.NEXT_PHASE === 'phase-production-build' ? env.BUILD_DATABASE_URL?.trim() : ''
+  if (env.NEXT_PHASE !== 'phase-production-build') return ''
+  const host = env.BUILD_DATABASE_HOST?.trim()
+  if (host) {
+    const runtime = runtimeDatabaseUrl(env)
+    return runtime ? withDatabaseHost(runtime, host) : ''
+  }
+  const raw = env.BUILD_DATABASE_URL?.trim()
   return raw ? encodeUrlCredentials(raw) : ''
+}
+
+/**
+ * The URL with its "host:port" replaced, and TLS required unless it names an sslmode already: the public port is a
+ * relay to Postgres, which serves a self-signed certificate (as GitHub Actions connect).
+ */
+export function withDatabaseHost(url: string, hostPort: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/(?:[\s\S]*@)?)([^/?#@]*)([\s\S]*)$/i.exec(url)
+  if (!m) return url
+  const rest = m[3]
+  const ssl = /[?&]sslmode=/.test(rest) ? '' : `${rest.includes('?') ? '&' : '?'}sslmode=require&sslaccept=accept_invalid_certs`
+  return `${m[1]}${hostPort}${rest}${ssl}`
 }
 
 /**
@@ -76,7 +102,9 @@ export function describeDatabaseUrlProblem(raw: string, encoded: string): string
 const baseUrl = pickDatabaseUrl(process.env)
 const usingBuildUrl = Boolean(buildDatabaseUrl(process.env))
 
-if (usingBuildUrl) {
+if (usingBuildUrl && process.env.BUILD_DATABASE_HOST?.trim()) {
+  console.warn('[prisma] build reads the app database URL through BUILD_DATABASE_HOST.')
+} else if (usingBuildUrl) {
   const problem = describeDatabaseUrlProblem(process.env.BUILD_DATABASE_URL!.trim(), baseUrl)
   if (problem) console.warn(`[prisma] BUILD_DATABASE_URL: ${problem}.`)
 }
