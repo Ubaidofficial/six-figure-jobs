@@ -57,7 +57,8 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
   const m = tail.exec(t)
-  if (m && isPay(m[1])) t = t.slice(0, m.index)
+  // An amount after "bonus" is the bonus, not the job's pay: "... - SIGN-ON BONUS UP TO $10,000" (2026-11-30 dry run).
+  if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(t.slice(0, m.index))) t = t.slice(0, m.index)
 
   t = t.replace(/\s*[-–|:,]\s*$/, '').replace(/\s+/g, ' ').trim()
   // Unless what is left still reads as a title (a word of two letters or more), keep the original. Spacing alone is not a

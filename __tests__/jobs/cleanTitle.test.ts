@@ -48,6 +48,8 @@ describe('cleanJobTitle', () => {
     'HR Business Partner - 24/7 Operations',
     'Data Engineer (Remote, Full-time)',
     'Sales Director (EMEA, 401k match)',
+    // Live, 2026-11-30 dry run: a sign-on bonus is not the job's pay, and dropping it left "- SIGN-ON BONUS".
+    'Information Systems Security Officer (ISSO) III - SIGN-ON BONUS UP TO $10,000',
   ])('leaves "%s" alone', (title) => {
     expect(cleanJobTitle(title)).toBe(title)
   })
