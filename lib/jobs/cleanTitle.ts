@@ -46,13 +46,19 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   // 2. Pay in brackets: "Staff Engineer - Payments (150K-200K)", "[$180k + equity]".
   t = t.replace(/\s*[([]\s*([^()[\]]*)\s*[)\]]/g, (whole, inner: string) => {
     const core = inner.replace(/\s*\+\s*(?:equity|bonus|benefits|commission)\b.*$/i, '').trim()
-    return isPay(core) ? '' : whole
+    if (isPay(core)) return ''
+    // Pay as one comma-separated part: "(Remote, Full-time, $200k–$300k/yr)" -> "(Remote, Full-time)" (2026-11-30 quality
+    // snapshot). Split on ", " only, so "$140,000" stays one amount.
+    const parts = inner.split(/\s*,\s+/)
+    const kept = parts.filter((p) => !isPay(p))
+    return kept.length > 0 && kept.length < parts.length ? whole.replace(inner, kept.join(', ')) : whole
   })
 
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
   const m = tail.exec(t)
-  if (m && isPay(m[1])) t = t.slice(0, m.index)
+  // An amount after "bonus" is the bonus, not the job's pay: "... - SIGN-ON BONUS UP TO $10,000" (2026-11-30 dry run).
+  if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(t.slice(0, m.index))) t = t.slice(0, m.index)
 
   t = t.replace(/\s*[-–|:,]\s*$/, '').replace(/\s+/g, ' ').trim()
   // Unless what is left still reads as a title (a word of two letters or more), keep the original. Spacing alone is not a

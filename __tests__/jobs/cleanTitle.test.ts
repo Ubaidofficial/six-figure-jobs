@@ -25,6 +25,13 @@ describe('cleanJobTitle', () => {
     ['Nurse Practitioner - $85-$95 an hour', null, 'Nurse Practitioner'],
     ['Staff Pharmacist (Remote) - $70/hour', null, 'Staff Pharmacist (Remote)'],
     ['Locum Physician ($150 per hour)', null, 'Locum Physician'],
+    // Live, 2026-11-30 quality snapshot (odd_title, freehire): pay as one comma-separated part of a bracket.
+    [
+      'Member of Technical Staff, Research Engineering (RL) (Remote, Full-time, $200k–$300k/yr) — Micro1 via AI Gig Scout',
+      null,
+      'Member of Technical Staff, Research Engineering (RL) (Remote, Full-time) — Micro1 via AI Gig Scout',
+    ],
+    ['Director of Robotics Research (Remote, Full-time, $250k–$350k/yr) — Micro1 via AI Gig Scout', null, 'Director of Robotics Research (Remote, Full-time) — Micro1 via AI Gig Scout'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -39,6 +46,10 @@ describe('cleanJobTitle', () => {
     'Manager (Team of 12k users)',
     'VP, Sales (EMEA)',
     'HR Business Partner - 24/7 Operations',
+    'Data Engineer (Remote, Full-time)',
+    'Sales Director (EMEA, 401k match)',
+    // Live, 2026-11-30 dry run: a sign-on bonus is not the job's pay, and dropping it left "- SIGN-ON BONUS".
+    'Information Systems Security Officer (ISSO) III - SIGN-ON BONUS UP TO $10,000',
   ])('leaves "%s" alone', (title) => {
     expect(cleanJobTitle(title)).toBe(title)
   })
