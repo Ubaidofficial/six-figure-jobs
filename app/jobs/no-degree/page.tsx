@@ -10,7 +10,6 @@ import type { Metadata } from 'next'
 import { keywordsFor } from '@/lib/seo/keywordMap'
 import Link from '@/components/ui/Link'
 import { DEFAULT_TTL_MS, memoAsync } from '../../../lib/cache/memo'
-import { loadDegreeRequiredJobIds } from '../../../lib/jobs/degreeRequirement'
 import { buildWhere, queryJobs, type JobWithCompany } from '../../../lib/jobs/queryJobs'
 import { prisma } from '../../../lib/prisma'
 import { rankTopRolePages } from '../../../lib/roles/topRolePages'
@@ -31,16 +30,15 @@ function parsePage(sp: SearchParams): number {
   return Math.max(1, Number((sp.page as string) || '1') || 1)
 }
 
-/** How many no-degree jobs there are, out of how many six-figure jobs in all; cached with the degree pass. */
+/** How many no-degree jobs there are, out of how many six-figure jobs in all; cached for an hour. */
 async function loadCounts() {
-  const pass = await loadDegreeRequiredJobIds()
-  return memoAsync(`no-degree-counts:${pass.classifiedAt.toISOString()}`, 60 * 60 * 1000, async () => {
+  return memoAsync('no-degree-counts', 60 * 60 * 1000, async () => {
     const [open, all, groups] = await Promise.all([
-      prisma.job.count({ where: buildWhere({ noDegreeRequired: pass }) }),
+      prisma.job.count({ where: buildWhere({ noDegreeRequired: true }) }),
       prisma.job.count({ where: buildWhere({}) }),
       prisma.job.groupBy({
         by: ['roleSlug'],
-        where: { AND: [buildWhere({ noDegreeRequired: pass }), { roleSlug: { not: null } }] },
+        where: { AND: [buildWhere({ noDegreeRequired: true }), { roleSlug: { not: null } }] },
         _count: { _all: true },
         orderBy: { _count: { roleSlug: 'desc' } },
         take: 60,
@@ -128,11 +126,10 @@ export default async function NoDegreeJobsPage({
   const sp = (await searchParams) || {}
   const page = parsePage(sp)
 
-  const pass = await loadDegreeRequiredJobIds()
-  // The key carries the pass's own time, not the job-id set inside it (a JSON key cannot hold a Set); kept for the default 5 minutes like the other listing pages.
+  // Kept for the default 5 minutes like the other listing pages.
   const [result, counts] = await Promise.all([
-    memoAsync(`no-degree-list:${page}:${pass.classifiedAt.toISOString()}`, DEFAULT_TTL_MS, () =>
-      queryJobs({ page, pageSize: PAGE_SIZE, sortBy: 'date', noDegreeRequired: pass }),
+    memoAsync(`no-degree-list:${page}`, DEFAULT_TTL_MS, () =>
+      queryJobs({ page, pageSize: PAGE_SIZE, sortBy: 'date', noDegreeRequired: true }),
     ),
     loadCounts(),
   ])

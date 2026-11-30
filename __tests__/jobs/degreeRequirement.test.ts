@@ -1,5 +1,8 @@
 jest.mock('@/lib/prisma', () => ({ prisma: {} }))
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import {
   DEGREE_OPTIONAL_PHRASES,
   DEGREE_PHRASES,
@@ -63,13 +66,26 @@ describe('phrasesRegex', () => {
 })
 
 describe('noDegreeRequiredWhere', () => {
-  it('lists described jobs created before the pass and not found to require a degree', () => {
-    const at = new Date('2026-11-09T12:00:00Z')
-    expect(noDegreeRequiredWhere({ ids: ['a', 'b'], classifiedAt: at })).toEqual({
-      descriptionHtml: { not: null },
-      createdAt: { lte: at },
-      id: { notIn: ['a', 'b'] },
-    })
-    expect(noDegreeRequiredWhere({ ids: [], classifiedAt: at })).not.toHaveProperty('id')
+  it('lists described jobs the database did not mark as requiring a degree', () => {
+    expect(noDegreeRequiredWhere()).toEqual({ descriptionHtml: { not: null }, degreeRequired: false })
+  })
+})
+
+// The database decides Job.degreeRequired (function "job_degree_required" in this migration) with the same rule as the
+// classifier above. A phrase added to one list and not the migration would silently change /jobs/no-degree.
+describe('Job.degreeRequired migration', () => {
+  const migration = readFileSync(
+    join(__dirname, '../../prisma/migrations/20261130020000_add_job_degree_required/migration.sql'),
+    'utf8',
+  )
+  const patterns = [...migration.matchAll(/description ~\* '((?:[^']|'')*)'/g)].map((m) => m[1].replace(/''/g, "'"))
+
+  it('uses phrasesRegex(DEGREE_PHRASES), then NOT phrasesRegex(DEGREE_OPTIONAL_PHRASES)', () => {
+    expect(patterns).toEqual([phrasesRegex(DEGREE_PHRASES), phrasesRegex(DEGREE_OPTIONAL_PHRASES)])
+    expect(migration).toMatch(/AND NOT description ~\* '/)
+  })
+
+  it('is kept current by a trigger on insert and on description changes', () => {
+    expect(migration).toMatch(/BEFORE INSERT OR UPDATE OF "descriptionHtml" ON "Job"/)
   })
 })

@@ -7,14 +7,12 @@
 // and the database filter are built from the same lists.
 //
 // Plain case-insensitive substring matching, so the database can run the same rule (one `~*` regex of the literal
-// phrases). Phrases avoid the bare
-// word "degree", which also means "360-degree" or "a high degree of ownership". Scanning every description takes about
-// four seconds (165 MB of text on 2026-11-09), so the database pass runs at most hourly (loadDegreeRequiredJobIds) and
-// pages filter by its result rather than scanning on each visit.
-import { Prisma } from '@prisma/client'
-
-import { memoAsync } from '@/lib/cache/memo'
-import { prisma } from '@/lib/prisma'
+// phrases). Phrases avoid the bare word "degree", which also means "360-degree" or "a high degree of ownership".
+// The database applies it when a job is stored: function "job_degree_required" in migration
+// 20261130020000_add_job_degree_required holds phrasesRegex() of both lists and sets Job.degreeRequired. Change both
+// together (__tests__/jobs/degreeRequirement.test.ts fails when they differ). Until 2026-11-30 a scan of every
+// description ran hourly instead (39 s, holding a pool connection).
+import type { Prisma } from '@prisma/client'
 
 /** A posting that contains one of these asks for a degree (unless it also accepts equivalent experience). */
 export const DEGREE_PHRASES = [
@@ -112,31 +110,7 @@ export function phrasesRegex(phrases: readonly string[]): string {
   return phrases.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
 }
 
-export type DegreeRequiredJobs = { ids: string[]; classifiedAt: Date }
-
-/**
- * Live jobs whose description asks for a degree without accepting equivalent experience, with the time of the pass.
- * Pages list jobs created before `classifiedAt` and not in `ids`, so a job added since the last pass waits for the
- * next one instead of being listed unchecked. Cached for an hour (served stale while it refreshes).
- */
-export function loadDegreeRequiredJobIds(): Promise<DegreeRequiredJobs> {
-  return memoAsync('degree-required-job-ids', 60 * 60 * 1000, async () => {
-    const classifiedAt = new Date()
-    const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "Job"
-      WHERE "isExpired" = false
-        AND "descriptionHtml" ~* ${phrasesRegex(DEGREE_PHRASES)}
-        AND NOT "descriptionHtml" ~* ${phrasesRegex(DEGREE_OPTIONAL_PHRASES)}
-    `)
-    return { ids: rows.map((r) => r.id), classifiedAt }
-  })
-}
-
-/** Filter for jobs open to people without a degree, given the latest pass. Jobs with no description are left out. */
-export function noDegreeRequiredWhere(pass: DegreeRequiredJobs): Prisma.JobWhereInput {
-  return {
-    descriptionHtml: { not: null },
-    createdAt: { lte: pass.classifiedAt },
-    ...(pass.ids.length ? { id: { notIn: pass.ids } } : {}),
-  }
+/** Filter for jobs open to people without a degree, by the stored column. Jobs with no description are left out. */
+export function noDegreeRequiredWhere(): Prisma.JobWhereInput {
+  return { descriptionHtml: { not: null }, degreeRequired: false }
 }
