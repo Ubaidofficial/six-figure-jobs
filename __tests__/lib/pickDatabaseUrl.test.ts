@@ -1,4 +1,4 @@
-import { describeDatabaseUrlProblem, encodeUrlCredentials, pickDatabaseUrl } from '../../lib/prisma'
+import { describeDatabaseUrlProblem, encodeUrlCredentials, pickDatabaseUrl, withDatabaseHost } from '../../lib/prisma'
 
 const urls = { DATABASE_URL: 'postgresql://app@db-a/x', POSTGRES_PRISMA_URL: 'postgresql://app@db-b/x', BUILD_DATABASE_URL: 'postgresql://app@public:5433/x' }
 
@@ -56,5 +56,36 @@ describe('describeDatabaseUrlProblem', () => {
     expect(note).not.toMatch(/s3cr|203\.0\.113/)
     expect(describeDatabaseUrlProblem('postgresql://u:p@h:${PORT}/d', 'postgresql://u:p@h:${PORT}/d')).toMatch(/port is not a number/)
     expect(describeDatabaseUrlProblem('postgresql://u:p@h:5433/d', 'postgresql://u:p@h:5433/d')).toBeNull()
+  })
+})
+
+// After the encoding fix, BUILD_DATABASE_URL still failed (2026-11-30): "the provided database credentials for `sixfig`
+// are not valid". BUILD_DATABASE_HOST makes the build use the app's own working URL, with only the address swapped.
+describe('BUILD_DATABASE_HOST', () => {
+  const env = {
+    NODE_ENV: 'production',
+    NEXT_PHASE: 'phase-production-build',
+    POSTGRES_PRISMA_URL: 'postgresql://sixfig:pa%23ss@postgres:5432/sixfig?schema=public',
+    DATABASE_URL: 'postgresql://sixfig:pa%23ss@postgres:5432/sixfig',
+    BUILD_DATABASE_URL: 'postgresql://sixfig:stale@203.0.113.5:5433/sixfig',
+    BUILD_DATABASE_HOST: '203.0.113.5:5433',
+  }
+
+  it('uses the app URL with the public address and TLS, ahead of BUILD_DATABASE_URL', () => {
+    expect(pickDatabaseUrl(env)).toBe(
+      'postgresql://sixfig:pa%23ss@203.0.113.5:5433/sixfig?schema=public&sslmode=require&sslaccept=accept_invalid_certs',
+    )
+    expect(pickDatabaseUrl({ ...env, PRISMA_PREFER_DATABASE_URL: '1' })).toBe(
+      'postgresql://sixfig:pa%23ss@203.0.113.5:5433/sixfig?sslmode=require&sslaccept=accept_invalid_certs',
+    )
+  })
+
+  it('only during the build', () => {
+    expect(pickDatabaseUrl({ ...env, NEXT_PHASE: 'phase-production-server' })).toBe(env.POSTGRES_PRISMA_URL)
+  })
+
+  it('keeps an sslmode the URL already names, and swaps the address of a URL without credentials', () => {
+    expect(withDatabaseHost('postgresql://u:p@postgres:5432/d?sslmode=disable', 'h:1')).toBe('postgresql://u:p@h:1/d?sslmode=disable')
+    expect(withDatabaseHost('postgresql://postgres:5432/d', 'h:1')).toBe('postgresql://h:1/d?sslmode=require&sslaccept=accept_invalid_certs')
   })
 })
