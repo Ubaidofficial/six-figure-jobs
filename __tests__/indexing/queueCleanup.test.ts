@@ -44,6 +44,16 @@ function fakeDb(result: { query?: unknown; execute?: number } = {}) {
 describe('canonicalUrlLikePattern', () => {
   const pattern = canonicalUrlLikePattern(ORIGIN)
 
+  // The origin gate reads getSiteUrl(); CI sets SITE_URL to http://localhost:3000.
+  const savedSiteUrl = process.env.SITE_URL
+  beforeAll(() => {
+    process.env.SITE_URL = ORIGIN
+  })
+  afterAll(() => {
+    if (savedSiteUrl === undefined) delete process.env.SITE_URL
+    else process.env.SITE_URL = savedSiteUrl
+  })
+
   // URLs from the worker log of freehire-sync job 141932474760 (2026-11-30): all 36 removals picked were skipped
   // with origin_mismatch.
   const oldDomain = [
