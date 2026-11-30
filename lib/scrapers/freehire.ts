@@ -26,6 +26,7 @@ import {
 import { toSiteSizeBucket } from '../companies/sizeBucket'
 import { decodeJobHtmlEntities } from '../jobs/descriptionCleaning'
 import { cleanJobTitle } from '../jobs/cleanTitle'
+import { cityRepostsToDrop } from '../jobs/cityReposts'
 
 const BOARD = 'freehire'
 // The /agent/ variant takes the same filters and returns the same jobs, but each carries its description in full.
@@ -800,7 +801,11 @@ export async function collectFreehireJobs(options: FreehireSyncOptions = {}): Pr
     }
   }
 
-  return { inputs: [...inputs.values()], markets, errors, unmappable }
+  // One job posted once per city (Jobgether) is ingested once: the other copies are not created, nor revived (lib/jobs/cityReposts.ts).
+  const all = [...inputs.values()]
+  const reposts = new Set(cityRepostsToDrop(all.map((i) => ({ ...i, company: i.rawCompanyName ?? null }))).map((i) => i.externalId))
+  if (reposts.size) console.log(`[freehire] city reposts dropped: ${reposts.size}`)
+  return { inputs: all.filter((i) => !reposts.has(i.externalId)), markets, errors, unmappable }
 }
 
 const COMPANY_URL = 'https://freehire.me/api/v1/companies'
