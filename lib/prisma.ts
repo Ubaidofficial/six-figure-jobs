@@ -25,7 +25,7 @@ const isProductionRuntime = process.env.NODE_ENV === 'production'
  * reads through the database's public port, and the running app keeps the private address.
  */
 export function pickDatabaseUrl(env: Record<string, string | undefined>): string {
-  const buildUrl = env.NEXT_PHASE === 'phase-production-build' ? env.BUILD_DATABASE_URL?.trim() : ''
+  const buildUrl = buildDatabaseUrl(env)
   if (buildUrl) return buildUrl
   const preferDatabaseUrl = env.NODE_ENV !== 'production' || env.PRISMA_PREFER_DATABASE_URL === '1'
   return preferDatabaseUrl
@@ -33,16 +33,65 @@ export function pickDatabaseUrl(env: Record<string, string | undefined>): string
     : env.POSTGRES_PRISMA_URL || env.DATABASE_URL || ''
 }
 
-const baseUrl = pickDatabaseUrl(process.env)
+/** BUILD_DATABASE_URL while `next build` runs (credentials encoded, see encodeUrlCredentials), else ''. */
+function buildDatabaseUrl(env: Record<string, string | undefined>): string {
+  const raw = env.NEXT_PHASE === 'phase-production-build' ? env.BUILD_DATABASE_URL?.trim() : ''
+  return raw ? encodeUrlCredentials(raw) : ''
+}
 
+/**
+ * The URL with its user name and password percent-encoded. A password with `#`, `/`, `?` or `@` typed in as-is makes
+ * Prisma read part of it as the host and port ("invalid port number in database URL"). Every build from 2026-11-14 to
+ * 2026-11-30 failed that way on BUILD_DATABASE_URL (about 34 queries per build), so pages prerendered without data.
+ * The credentials run to the last `@`; an already-encoded value comes out the same.
+ */
+export function encodeUrlCredentials(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([\s\S]*)@([^@]*)$/i.exec(url)
+  if (!m) return url
+  const [, scheme, credentials, rest] = m
+  const encode = (part: string) => {
+    let plain = part
+    try {
+      plain = decodeURIComponent(part)
+    } catch {
+      // A bare % that is not an escape: encode it as typed.
+    }
+    return encodeURIComponent(plain)
+  }
+  const colon = credentials.indexOf(':')
+  const encoded = colon < 0 ? encode(credentials) : `${encode(credentials.slice(0, colon))}:${encode(credentials.slice(colon + 1))}`
+  return `${scheme}${encoded}@${rest}`
+}
+
+/** What is wrong with a database URL's shape, in words that never include the URL; null when nothing is found. */
+export function describeDatabaseUrlProblem(raw: string, encoded: string): string | null {
+  const notes: string[] = []
+  if (raw !== encoded) notes.push('its user name or password had characters that must be percent-encoded; they are encoded now')
+  const hostPort = (/@([^@]*)$/.exec(encoded)?.[1] ?? '').split(/[/?#]/)[0]
+  const port = hostPort.startsWith('[') ? hostPort.split(']:')[1] : hostPort.split(':')[1]
+  if (port !== undefined && !/^\d+$/.test(port)) notes.push('its port is not a number (a placeholder such as ${PORT}?)')
+  return notes.length ? notes.join('; ') : null
+}
+
+const baseUrl = pickDatabaseUrl(process.env)
+const usingBuildUrl = Boolean(buildDatabaseUrl(process.env))
+
+if (usingBuildUrl) {
+  const problem = describeDatabaseUrlProblem(process.env.BUILD_DATABASE_URL!.trim(), baseUrl)
+  if (problem) console.warn(`[prisma] BUILD_DATABASE_URL: ${problem}.`)
+}
+
+// The build renders pages in about 7 workers, each with its own pool: 2 connections each (14 in all) so a build never
+// takes the connections the live site needs (Postgres allows 100 by default; the app's own pool is 15), and a longer
+// wait for one, since a page's queries queue behind each other. PRISMA_* settings are for the running app.
 const pooledUrl = addUrlParam(
   addUrlParam(
     baseUrl,
     'connection_limit',
-    process.env.PRISMA_CONNECTION_LIMIT ?? (isProductionRuntime ? '15' : '5'),
+    usingBuildUrl ? '2' : (process.env.PRISMA_CONNECTION_LIMIT ?? (isProductionRuntime ? '15' : '5')),
   ),
   'pool_timeout',
-  process.env.PRISMA_POOL_TIMEOUT ?? '10',
+  usingBuildUrl ? '60' : (process.env.PRISMA_POOL_TIMEOUT ?? '10'),
 )
 
 // Off unless set (e.g. SLOW_QUERY_LOG_MS=3000): logs `[slow-query] <ms> <SQL without values>` for every query that took that long,
