@@ -260,6 +260,24 @@ export async function ingestJob(input: ScrapedJobInput): Promise<IngestResult> {
       return { status: 'skipped', reason: 'expired-by-admin', jobId: existing.id, dedupeKey: existing.dedupeKey ?? undefined }
     }
 
+    // A duplicate the self-heal expired (scripts/remediate-data-quality.ts keeps one live job per apply link) stays
+    // expired: a refresh used to set isExpired back to false, so the same copies came back every sync (377 expired again
+    // on 2026-11-30, and the Data Quality Guard failed on one revived between its two steps). Only within the company,
+    // where an index finds them; applyUrl has none.
+    if (existing.isExpired) {
+      const link = (cleanApplyUrlForSource(input.source, input.applyUrl, input.url) ?? existing.applyUrl)?.trim()
+      const companyIds = [...new Set([company.id, existing.companyId].filter((id): id is string => Boolean(id)))]
+      const liveCopy =
+        link &&
+        (await prisma.job.findFirst({
+          where: { companyId: { in: companyIds }, isExpired: false, applyUrl: link, id: { not: existing.id } },
+          select: { id: true },
+        }))
+      if (liveCopy) {
+        return { status: 'skipped', reason: 'duplicate-apply-url', jobId: existing.id, dedupeKey: existing.dedupeKey ?? undefined }
+      }
+    }
+
     const existingPriority = existing.sourcePriority ?? 20
 
     if (incomingPriority > existingPriority) {
