@@ -84,6 +84,10 @@ model Job {
   lastAiEnrichedAt          DateTime?      @db.Timestamptz(6)
   salaryConfidence          Int?           @default(0)
   salaryValidated           Boolean        @default(false)
+  // Set by the database (trigger "Job_listing_excluded", migration 20261130010000_add_job_listing_excluded): true when
+  // title, type or employmentType carries a token listings never show (EXCLUDED_*_TOKENS in lib/jobs/queryJobs.ts).
+  // Never written by the app.
+  listingExcluded           Boolean        @default(false)
   salarySource              String?
   salaryParseReason         String?
   salaryNormalizedAt        DateTime?      @db.Timestamptz(6)
@@ -130,6 +134,8 @@ model Job {
   @@index([remoteMode, remoteRegion, isExpired, salaryValidated, salaryConfidence], map: "Job_remote_salary_gate_idx")
   @@index([companyId, isExpired], map: "Job_company_active_idx")
   @@index([aiEnrichedAt], map: "Job_aiEnrichedAt_idx")
+  // Listing gate (buildWhere): equality columns first, then postedAt in the order listings sort by.
+  @@index([isExpired, salaryValidated, listingExcluded, postedAt(sort: Desc), id], map: "Job_listing_gate_postedAt_idx")
 }
 
 model CompanyATS {

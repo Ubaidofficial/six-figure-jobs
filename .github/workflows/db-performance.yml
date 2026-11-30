@@ -43,3 +43,11 @@ jobs:
           SLOW_QUERY_LOG_MS: "600000"
           PRISMA_CONNECTION_LIMIT: "2"
         run: npx tsx scripts/explainSlowQueries.ts
+
+      # Job.listingExcluded (set by a database trigger) against the text rule it replaced, on every row; fails on any
+      # mismatch. Needs migration 20261130010000_add_job_listing_excluded.
+      - name: Listing exclusion column matches the text rule (read-only)
+        if: ${{ !cancelled() }}
+        env:
+          PRISMA_CONNECTION_LIMIT: "2"
+        run: npx tsx scripts/checkListingExcluded.ts
