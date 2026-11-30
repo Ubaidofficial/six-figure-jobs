@@ -9,6 +9,7 @@ import { applySiteOf, cleanApplyUrlForSource, isAggregatorApplyUrl, unwrapRedire
 import { processLocation } from '../lib/ingest'
 import { normalizeRole } from '../lib/normalizers/role'
 import { duplicateJobIdsToExpire } from '../lib/jobs/crossSourceDuplicates'
+import { cityRepostsToDrop } from '../lib/jobs/cityReposts'
 import { COMPANY_WEBSITE_CORRECTIONS, websiteUpdatesFor } from '../lib/companies/websiteCorrections'
 
 const DRY = process.argv.includes('--dry-run')
@@ -150,6 +151,18 @@ async function main() {
     await prisma.job.updateMany({ where: { id: { in: crossSourceDupes } }, data: { isExpired: true, updatedAt: new Date() } })
   }
   console.log(`[remediate] cross-source duplicates expired: ${crossSourceDupes.length}`)
+
+  // 6b. One job posted once per city (Jobgether, each copy with its own posting link): keep the first posted copy, the one
+  //     the freehire sync keeps. See lib/jobs/cityReposts.ts.
+  const repostCandidates = await prisma.job.findMany({
+    where: { isExpired: false, company: { equals: 'Jobgether', mode: 'insensitive' } },
+    select: { id: true, company: true, title: true, countryCode: true, descriptionHtml: true, postedAt: true, externalId: true },
+  })
+  const cityReposts = cityRepostsToDrop(repostCandidates).map((j) => j.id)
+  if (!DRY && cityReposts.length) {
+    await prisma.job.updateMany({ where: { id: { in: cityReposts } }, data: { isExpired: true, updatedAt: new Date() } })
+  }
+  console.log(`[remediate] city reposts expired: ${cityReposts.length} of ${repostCandidates.length} live Jobgether jobs`)
 
   // 7. Known wrong company websites (guessed from slugs, or missing), so their logos are looked up on the real domain.
   const toCorrect = await prisma.company.findMany({
