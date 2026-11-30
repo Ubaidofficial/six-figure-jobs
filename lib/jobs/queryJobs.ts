@@ -863,9 +863,10 @@ export function buildHighSalaryEligibilityWhere(): Prisma.JobWhereInput {
 }
 
 // Tokens that mark a job as something we never surface (interns, contracts,
-// part-time, etc.). Kept as a flat list so the SQL stays one `LIKE ANY (...)`
-// equivalent per column instead of many separate NOT branches.
-const EXCLUDED_TITLE_TOKENS = [
+// part-time, etc.). The database applies them: function "job_listing_excluded" in migration
+// 20261130010000_add_job_listing_excluded holds the same lists and sets Job.listingExcluded.
+// Change both together (__tests__/jobs/listingExcluded.test.ts fails when they differ).
+export const EXCLUDED_TITLE_TOKENS = [
   'intern',
   'internship',
   'junior',
@@ -881,7 +882,7 @@ const EXCLUDED_TITLE_TOKENS = [
   'phd graduate',
 ]
 
-const EXCLUDED_EMPLOYMENT_TOKENS = ['part-time', 'part time', 'contract', 'temporary']
+export const EXCLUDED_EMPLOYMENT_TOKENS = ['part-time', 'part time', 'contract', 'temporary']
 
 // Wrap each NOT-contains check in an `OR field is null` so jobs with null
 // employmentType/type aren't silently filtered out. Prisma's `NOT: [...]`
@@ -916,7 +917,15 @@ function employmentTypeNotContains(token: string): Prisma.JobWhereInput {
   }
 }
 
+/** Jobs listings never show, by the stored column (see EXCLUDED_TITLE_TOKENS). Indexed (Job_listing_gate_postedAt_idx),
+ *  unlike the text checks it replaced, which ran ~20 ILIKEs on every candidate row. */
 export function buildGlobalExclusionsWhere(): Prisma.JobWhereInput {
+  return { listingExcluded: false }
+}
+
+/** The same rule as text checks, as it was before the column: kept to verify Job.listingExcluded
+ *  (scripts/checkListingExcluded.ts). Not for listings: no index serves it. */
+export function buildGlobalExclusionsTextWhere(): Prisma.JobWhereInput {
   return {
     AND: [
       ...EXCLUDED_TITLE_TOKENS.map(titleNotContains),
