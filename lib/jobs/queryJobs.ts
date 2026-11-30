@@ -12,7 +12,7 @@ import { buildKeywordPlan, scoreJob, tokenize, wordStartPatterns, type KeywordPl
 import { getSearchVocabulary } from '../search/vocabulary'
 import { skillStoredTokens } from '../seo/pseoTargets'
 import { remoteRegionWhere } from './remoteRegions'
-import { noDegreeRequiredWhere, type DegreeRequiredJobs } from './degreeRequirement'
+import { noDegreeRequiredWhere } from './degreeRequirement'
 import { fourDayWeekWhere, type FourDayWeekListing } from './fourDayWeek'
 import { degreeRequirement } from './degreeRequirement'
 import { extractBenefits, extractExperience, summarizeRole } from './jobSummary'
@@ -83,11 +83,8 @@ export type JobQueryInput = {
   excludeRecruiters?: boolean
   /** Leave out postings that need a government security clearance. */
   excludeClearance?: boolean
-  /**
-   * Only jobs whose description asks for no degree, or accepts equivalent experience: pass the latest
-   * loadDegreeRequiredJobIds() result (lib/jobs/degreeRequirement.ts).
-   */
-  noDegreeRequired?: DegreeRequiredJobs
+  /** Only jobs whose description asks for no degree, or accepts equivalent experience (Job.degreeRequired). */
+  noDegreeRequired?: boolean
   /** Four-day-week jobs: the labelled 4dayweek.io listings (lib/jobs/fourDayWeek.ts). */
   fourDayWeek?: readonly FourDayWeekListing[]
 
@@ -809,7 +806,7 @@ export function buildWhere(filters: JobQueryInput): Prisma.JobWhereInput {
   }
 
   if (filters.noDegreeRequired) {
-    addAnd(noDegreeRequiredWhere(filters.noDegreeRequired))
+    addAnd(noDegreeRequiredWhere())
   }
 
   if (filters.fourDayWeek) {

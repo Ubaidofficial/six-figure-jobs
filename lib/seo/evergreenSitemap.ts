@@ -11,7 +11,6 @@
 
 import { prisma } from '../prisma'
 import { BLOG_POSTS } from '../blog/posts'
-import { loadDegreeRequiredJobIds } from '../jobs/degreeRequirement'
 import { FOUR_DAY_WEEK_MIN_JOBS_TO_INDEX, FOUR_DAY_WEEK_PATH, loadFourDayWeekListings } from '../jobs/fourDayWeek'
 import { HIGH_PAYING_MIN_ROLES_TO_INDEX, loadHighPayingJobs } from '../jobs/highPayingJobs'
 import { buildGlobalExclusionsWhere, buildHighSalaryEligibilityWhere, buildWhere } from '../jobs/queryJobs'
@@ -245,8 +244,7 @@ async function collectDataPageEntries(lastmod: Date | null): Promise<SitemapEntr
     // left out
   }
   try {
-    const pass = await loadDegreeRequiredJobIds()
-    const noDegree = await own(buildWhere({ noDegreeRequired: pass }))
+    const noDegree = await own(buildWhere({ noDegreeRequired: true }))
     if (noDegree.count > 0) out.push({ path: '/jobs/no-degree', lastmod: noDegree.latest })
   } catch {
     // left out
