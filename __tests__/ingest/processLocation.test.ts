@@ -148,4 +148,30 @@ describe('processLocation: places found by the missing_country check', () => {
   ])('a remote job at "%s" (%s) still gets no country', (text, currency) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
   })
+
+  // Live, 2026-11-30 database audit (missing_country): places the rules did not read.
+  it.each([
+    ['Alhambra, CA', 'USD', 'remote', 'US'],
+    ['Boston, MA 02129', 'USD', 'remote', 'US'],
+    ['Remote - TX', 'USD', 'remote', 'US'],
+    ['Remote (KY)', 'USD', 'remote', 'US'],
+    ['Remote - FL; Remote - GA; Remote - PA', 'USD', 'remote', 'US'],
+    ['Greater Hamburg Area', 'EUR', undefined, 'DE'],
+    ['Greater Munich Metropolitan Area', 'EUR', undefined, 'DE'],
+    ['Greater Dublin', 'EUR', 'hybrid', 'IE'],
+  ] as const)('reads "%s" (%s, %s) as %s', (text, currency, mode, cc) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: mode })).countryCode).toBe(cc)
+  })
+
+  it.each([
+    // A state code needs dollar pay: "CA" with Canadian dollars is Canada, with no pay it stays unknown.
+    ['Alhambra, CA', null, null],
+    ['Remote - TX', 'EUR', null],
+    // A remote job at a city alone still has no country.
+    ['Chicago', 'USD', null],
+    ['Greater Chicago Area', 'USD', null],
+  ] as const)('a remote job at "%s" (%s) gets %s', (text, currency, cc) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBe(cc)
+  })
 })
+

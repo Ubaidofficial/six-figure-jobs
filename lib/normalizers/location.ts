@@ -279,6 +279,8 @@ function splitLocationParts(text: string): {
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean)
+    // A state code with its ZIP code ("Boston, MA 02129") is the state: the ZIP kept it from being read as one.
+    .map((p) => p.replace(/^([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/, '$1'))
 
   if (parts.length === 0) return { city: null, region: null, country: null }
 
@@ -350,6 +352,20 @@ const US_STATE_NAMES = new Set([
   'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
   'wisconsin', 'wyoming', 'district of columbia',
 ])
+
+/**
+ * A location text that names only US state codes, besides remote wording: "Remote - TX", "Remote (KY)", "Remote - FL;
+ * Remote - GA". A two-letter code alone is not a country (CA, DE, IN), so callers use it only with US-dollar pay. IN is
+ * left out: with dollar pay it is as likely India. (Quality finding `missing_country`, 2026-11-30.)
+ */
+export function namesOnlyUsStateCodes(text: string | null | undefined): boolean {
+  const parts = String(text ?? '')
+    .replace(/\b(?:remote|hybrid|only|based)\b/gi, ' ')
+    .split(/[,;|/()]|\s-\s?|-\s/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  return parts.length > 0 && parts.every((p) => /^[A-Za-z]{2}$/.test(p) && p.toUpperCase() !== 'IN' && US_STATE_CODES.has(p.toUpperCase()))
+}
 
 function isUsState(token: string): boolean {
   const t = String(token || '').trim()

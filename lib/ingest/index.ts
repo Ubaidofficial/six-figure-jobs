@@ -28,7 +28,7 @@ import {
   inferCurrencyFromCountryCode,
   type SalarySource,
 } from '../normalizers/salary'
-import { normalizeLocation as normalizeLocationData } from '../normalizers/location'
+import { namesOnlyUsStateCodes, normalizeLocation as normalizeLocationData } from '../normalizers/location'
 import { countryCodeFromContext } from '../location/subdivisionCountry'
 import { countryFromCity, countryFromText, remoteWithoutSinglePlace } from '../location/jobLocation'
 import { normalizeCountryCode } from '../location/country'
@@ -1254,7 +1254,12 @@ export function processLocation(input: ScrapedJobInput) {
   const statedCountry =
     (californiaNotCanada ? 'US' : normalizedCountry) ??
     countryCodeFromContext(locationText, input.salaryCurrency) ??
-    stateOrCountryCodeByCurrency(location, input.salaryCurrency)
+    stateOrCountryCodeByCurrency(location, input.salaryCurrency) ??
+    // "Alhambra, CA" and "Remote - TX" with US-dollar pay: the text names a US state by its code. A code alone is never
+    // read as a country (CA is also Canada), so the pay settles it, as for "Remote, CA" above (missing_country, 2026-11-30).
+    (currency === 'USD' && ((!location.country && location.region?.trim().toUpperCase() === 'CA') || namesOnlyUsStateCodes(locationText))
+      ? 'US'
+      : null)
   // A country named anywhere in the text: "Remote from Spain", "Remote (USA), strong preference…", "Allentown,
   // Pennsylvania", and dash-separated "United States-Pennsylvania-Philadelphia".
   const textCountry =
@@ -1266,7 +1271,10 @@ export function processLocation(input: ScrapedJobInput) {
   // the way job pages read it ("..., NV, United States", US states), else a city we have a page for, else a national pay
   // currency. City and currency must agree when both are known ("Birmingham, Jefferson County" paid in USD is Alabama, not
   // England), and the euro never names a country ("Kerestinec, HR" is in Croatia).
-  const byCity = countryFromCity(location.city) ?? countryFromCity(location.country) // "Mitte, Berlin": the last segment is a city
+  // "Greater Hamburg Area", "Greater Munich Metropolitan Area" (LinkedIn's names for a city's area) are that city.
+  const metroCity = (s: string | null) => s?.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '') ?? null
+  const byCity =
+    countryFromCity(location.city) ?? countryFromCity(location.country) ?? countryFromCity(metroCity(location.city)) // "Mitte, Berlin": the last segment is a city
   // The source's own stated country (Workday, Oracle, freehire with one listed country) places "Barmen, Wuppertal",
   // "Rotterdam - Hofplein 19" or a remote "Chicago" that the text alone cannot (quality finding `missing_country`,
   // 2026-11-25). It comes after the text, so a country the text names still wins; and a remote job whose text names no
