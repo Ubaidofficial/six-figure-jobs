@@ -88,6 +88,10 @@ model Job {
   // title, type or employmentType carries a token listings never show (EXCLUDED_*_TOKENS in lib/jobs/queryJobs.ts).
   // Never written by the app.
   listingExcluded           Boolean        @default(false)
+  // Set by the database (trigger "Job_degree_required", migration 20261130020000_add_job_degree_required): true when
+  // descriptionHtml asks for a degree without accepting equivalent experience (lib/jobs/degreeRequirement.ts).
+  // Never written by the app.
+  degreeRequired            Boolean        @default(false)
   salarySource              String?
   salaryParseReason         String?
   salaryNormalizedAt        DateTime?      @db.Timestamptz(6)

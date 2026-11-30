@@ -51,3 +51,11 @@ jobs:
         env:
           PRISMA_CONNECTION_LIMIT: "2"
         run: npx tsx scripts/checkListingExcluded.ts
+
+      # Job.degreeRequired (set by a database trigger) against lib/jobs/degreeRequirement.ts, on every row; fails on any
+      # mismatch. Reads every description (about a minute). Needs migration 20261130020000_add_job_degree_required.
+      - name: Degree column matches the description rule (read-only)
+        if: ${{ !cancelled() }}
+        env:
+          PRISMA_CONNECTION_LIMIT: "2"
+        run: npx tsx scripts/checkDegreeRequired.ts
