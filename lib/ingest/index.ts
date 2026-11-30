@@ -761,6 +761,14 @@ async function refreshJob(
   if (enrichment.skillsJson && !updateData.skillsJson) updateData.skillsJson = enrichment.skillsJson
   if (enrichment.remoteMode) updateData.remoteMode = enrichment.remoteMode
 
+  // Fill in a missing role. New jobs always get one ("other" at worst), but a job stored before that rule kept an empty
+  // role on every refresh, so it was in no role filter or page (2026-11-30 quality snapshot, missing_role: 12 Greenhouse
+  // jobs). Only an empty role read from the database is filled (undefined means it was not selected): a stored role is
+  // never changed here.
+  if (existing.roleSlug === null || existing.roleSlug === '') {
+    updateData.roleSlug = normalizeRole(input.title).roleSlug || 'other'
+  }
+
   // Fill in a missing posting date (never move one already stored: datePosted is when the employer first posted it)
   if (!existing.postedAt && input.postedAt) {
     updateData.postedAt = input.postedAt
@@ -844,6 +852,7 @@ function existingJobSelect() {
     id: true,
     externalId: true,
     title: true,
+    roleSlug: true,
     company: true,
     companyId: true,
     companyLogo: true,
