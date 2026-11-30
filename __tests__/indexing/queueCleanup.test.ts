@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import {
   canonicalUrlLikePattern,
+  EXPIRED_JOB_UPDATE_ERROR,
+  retireExpiredJobUpdates,
   offOriginError,
   retireOffOriginRows,
   summarizePendingBacklog,
@@ -117,6 +119,34 @@ describe('retireOffOriginRows', () => {
     expect(sql).toMatch(/"dedupeKey" = "jobId" \|\| ':' \|\| type \|\| ':skipped:' \|\| id/)
     expect(sql).toMatch(/WHERE status = 'pending' AND url NOT LIKE \?/)
     expect(executes[0].values).toEqual([offOriginError(ORIGIN), `${ORIGIN}/%`])
+  })
+})
+
+describe('retireExpiredJobUpdates', () => {
+  // The rows verifyJobIndexingUpdateSafety rejects at send time: no job (job_not_found_in_db) or an expired one
+  // (job_is_marked_expired). Removals are never touched: an expired job is exactly what a removal is for.
+  const staleWhere =
+    /q\.status = 'pending' AND q\.type = 'URL_UPDATED'\s+AND NOT EXISTS \(SELECT 1 FROM "Job" j WHERE j\.id = q\."jobId" AND j\."isExpired" = false\)/
+
+  it('only counts in a dry run', async () => {
+    const { db, queries, executes } = fakeDb({ query: [{ n: BigInt(4650) }] })
+    await expect(retireExpiredJobUpdates(db, { dryRun: true })).resolves.toBe(4650)
+    expect(executes).toHaveLength(0)
+    expect(queries[0].sql).toMatch(/SELECT count\(\*\)/)
+    expect(queries[0].sql).toMatch(staleWhere)
+    expect(queries[0].sql).not.toMatch(/URL_DELETED/)
+  })
+
+  it('marks pending updates of expired or deleted jobs skipped and frees their pending dedupe key', async () => {
+    const { db, queries, executes } = fakeDb({ execute: 4650 })
+    await expect(retireExpiredJobUpdates(db, { dryRun: false })).resolves.toBe(4650)
+    expect(queries).toHaveLength(0)
+    const sql = executes[0].sql
+    expect(sql).toMatch(/UPDATE "JobIndexingQueue" q/)
+    expect(sql).toMatch(/status = 'skipped'/)
+    expect(sql).toMatch(/"dedupeKey" = q\."jobId" \|\| ':' \|\| q\.type \|\| ':skipped:' \|\| q\.id/)
+    expect(sql).toMatch(staleWhere)
+    expect(executes[0].values).toEqual([EXPIRED_JOB_UPDATE_ERROR])
   })
 })
 

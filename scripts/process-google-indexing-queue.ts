@@ -18,7 +18,7 @@ import {
   type IndexingRequestType,
 } from '../lib/indexing/googleIndexingClient'
 import { parseDeleteShare, selectIndexingBatch } from '../lib/indexing/queueSelection'
-import { retireOffOriginRows, summarizePendingBacklog } from '../lib/indexing/queueCleanup'
+import { retireExpiredJobUpdates, retireOffOriginRows, summarizePendingBacklog } from '../lib/indexing/queueCleanup'
 import { getSiteUrl } from '../lib/seo/site'
 import {
   verifyJobIndexingUpdateSafety,
@@ -42,11 +42,17 @@ async function main() {
   console.log(`[indexing:worker] MAX_URLS=${MAX_URLS}`)
 
   // 0. Rows queued before the domain move carry the old domain and fail the origin check every time they are picked
-  // (lib/indexing/queueCleanup.ts). Retire them, and keep any off-origin row out of the batch below.
+  // (lib/indexing/queueCleanup.ts). Retire them, and keep any off-origin row out of the batch below. Page updates for
+  // jobs that have expired or been deleted fail the update gate every time too; retire those as well.
   const origin = getSiteUrl()
   const offOrigin = await retireOffOriginRows(prisma, { origin, dryRun: DRY_RUN })
   console.log(
     `[indexing:worker] ${offOrigin} pending rows not on ${origin} ` +
+      (DRY_RUN ? '(dry run: would be marked skipped).' : 'marked skipped.'),
+  )
+  const expiredUpdates = await retireExpiredJobUpdates(prisma, { dryRun: DRY_RUN })
+  console.log(
+    `[indexing:worker] ${expiredUpdates} pending URL_UPDATED rows for expired or deleted jobs ` +
       (DRY_RUN ? '(dry run: would be marked skipped).' : 'marked skipped.'),
   )
   for (const g of await summarizePendingBacklog(prisma, origin)) {

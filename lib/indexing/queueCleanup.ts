@@ -11,6 +11,9 @@
 // move (a new enqueue rewrites the URL of a pending row), so the job was already gone before the move and Google never
 // saw it as a live page at www.sixfigurejobs.net. The old URL now 301s to the new one, which is a 404, and Google
 // drops it when it next crawls. So the worker marks such rows skipped and leaves them out of every batch.
+//
+// Page updates (URL_UPDATED) for jobs that have since expired or been deleted are retired too (owner's decision,
+// 2026-11-30); see retireExpiredJobUpdates.
 
 import { Prisma } from '@prisma/client'
 
@@ -52,6 +55,37 @@ export async function retireOffOriginRows(
         "dedupeKey" = "jobId" || ':' || type || ':skipped:' || id,
         "updatedAt" = now()
     WHERE status = 'pending' AND url NOT LIKE ${pattern}
+  `)
+}
+
+/** Error text stored on a row retired by retireExpiredJobUpdates. */
+export const EXPIRED_JOB_UPDATE_ERROR = 'Retired: job is expired or no longer exists'
+
+/**
+ * Pending URL_UPDATED rows whose job is expired or no longer in the database: counted, and marked skipped unless
+ * `dryRun`. verifyJobIndexingUpdateSafety rejects exactly these at send time (job_is_marked_expired,
+ * job_not_found_in_db), and updates are read newest first, so each one picked wasted a slot of the day (the 2026-11-30
+ * dry run counted about 4,650, about 290 of them queued that day). The dedupe key is freed as above, so a job that comes
+ * back and is queued again gets a new row.
+ */
+export async function retireExpiredJobUpdates(db: RawDb, opts: { dryRun: boolean }): Promise<number> {
+  const stale = Prisma.sql`
+    q.status = 'pending' AND q.type = 'URL_UPDATED'
+    AND NOT EXISTS (SELECT 1 FROM "Job" j WHERE j.id = q."jobId" AND j."isExpired" = false)
+  `
+  if (opts.dryRun) {
+    const rows = await db.$queryRaw<Array<{ n: bigint | number }>>(
+      Prisma.sql`SELECT count(*) AS n FROM "JobIndexingQueue" q WHERE ${stale}`,
+    )
+    return Number(rows[0]?.n ?? 0)
+  }
+  return db.$executeRaw(Prisma.sql`
+    UPDATE "JobIndexingQueue" q
+    SET status = 'skipped',
+        "lastError" = ${EXPIRED_JOB_UPDATE_ERROR},
+        "dedupeKey" = q."jobId" || ':' || q.type || ':skipped:' || q.id,
+        "updatedAt" = now()
+    WHERE ${stale}
   `)
 }
 
