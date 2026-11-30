@@ -1,4 +1,4 @@
-import { buildSponsorSlots, endOfDayUtc, httpsUrl } from '@/lib/sponsors/slots'
+import { buildSponsorSlots, endOfDayUtc, httpsUrl, slotAvailability } from '@/lib/sponsors/slots'
 
 const now = new Date('2026-11-13T12:00:00Z')
 const full = (n: number, over: Record<string, string> = {}) => ({
@@ -71,5 +71,17 @@ describe('buildSponsorSlots', () => {
   it('returns the active slots in slot order and ignores unknown slot numbers', () => {
     const slots = buildSponsorSlots({ ...full(2, { name: 'Second' }), ...full(1, { name: 'First' }), ...full(3, { name: 'Third' }) }, now)
     expect(slots.map((s) => s.name)).toEqual(['First', 'Second'])
+  })
+})
+
+describe('slotAvailability', () => {
+  it('counts the open slots', () => {
+    expect(slotAvailability([], 2)).toEqual({ open: 2, total: 2, nextOpen: null })
+    expect(slotAvailability([{ until: '2026-12-31' }], 2)).toEqual({ open: 1, total: 2, nextOpen: null })
+  })
+
+  it('gives the day after the earliest last day when every slot is taken', () => {
+    expect(slotAvailability([{ until: '2026-12-31' }, { until: '2026-12-12' }], 2)).toEqual({ open: 0, total: 2, nextOpen: '2026-12-13' })
+    expect(slotAvailability([{ until: '2026-12-31' }, { until: '2027-01-05' }], 2).nextOpen).toBe('2027-01-01')
   })
 })
