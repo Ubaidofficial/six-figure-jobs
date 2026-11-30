@@ -18,6 +18,8 @@ import {
   type IndexingRequestType,
 } from '../lib/indexing/googleIndexingClient'
 import { parseDeleteShare, selectIndexingBatch } from '../lib/indexing/queueSelection'
+import { retireExpiredJobUpdates, retireOffOriginRows, summarizePendingBacklog } from '../lib/indexing/queueCleanup'
+import { getSiteUrl } from '../lib/seo/site'
 import {
   verifyJobIndexingUpdateSafety,
   verifyJobIndexingDeleteSafety,
@@ -38,6 +40,27 @@ async function main() {
   console.log(`[indexing:worker] DRY_RUN=${DRY_RUN}`)
   console.log(`[indexing:worker] DAILY_LIMIT=${DAILY_LIMIT} (internal safety cap; actual Google Cloud Console quota must be verified)`)
   console.log(`[indexing:worker] MAX_URLS=${MAX_URLS}`)
+
+  // 0. Rows queued before the domain move carry the old domain and fail the origin check every time they are picked
+  // (lib/indexing/queueCleanup.ts). Retire them, and keep any off-origin row out of the batch below. Page updates for
+  // jobs that have expired or been deleted fail the update gate every time too; retire those as well.
+  const origin = getSiteUrl()
+  const offOrigin = await retireOffOriginRows(prisma, { origin, dryRun: DRY_RUN })
+  console.log(
+    `[indexing:worker] ${offOrigin} pending rows not on ${origin} ` +
+      (DRY_RUN ? '(dry run: would be marked skipped).' : 'marked skipped.'),
+  )
+  const expiredUpdates = await retireExpiredJobUpdates(prisma, { dryRun: DRY_RUN })
+  console.log(
+    `[indexing:worker] ${expiredUpdates} pending URL_UPDATED rows for expired or deleted jobs ` +
+      (DRY_RUN ? '(dry run: would be marked skipped).' : 'marked skipped.'),
+  )
+  for (const g of await summarizePendingBacklog(prisma, origin)) {
+    console.log(
+      `[indexing:worker] backlog ${g.type} ${g.onOrigin ? 'on-origin' : 'off-origin'} job=${g.job} ` +
+        `${g.announced ? 'announced' : 'never-announced'} age=${g.age}: ${g.n}`,
+    )
+  }
 
   // 1. Calculate quota usage in last 24 hours
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
@@ -75,6 +98,7 @@ async function main() {
   const candidates = await prisma.jobIndexingQueue.findMany({
     where: {
       status: 'pending',
+      url: { startsWith: `${origin}/` },
       OR: [
         { notBefore: null },
         { notBefore: { lte: new Date() } },

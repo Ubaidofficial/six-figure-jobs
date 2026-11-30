@@ -28,19 +28,14 @@ import {
   evaluateJobIndexability,
 } from '../lib/jobs/qualityGate'
 import { buildFreshJobWhere, MAX_INDEXABLE_JOB_AGE_DAYS } from '../lib/jobs/freshness'
+import { getSiteUrl } from '../lib/seo/site'
 
 type SitemapEntry = {
   loc: string
   lastmod: string | null
 }
 
-const DEFAULT_BASE_URL = 'https://www.6figjobs.com'
-const BASE_URL = (
-  process.env.INDEXING_API_BASE_URL ||
-  process.env.SITE_URL ||
-  process.env.NEXT_PUBLIC_SITE_URL ||
-  DEFAULT_BASE_URL
-)
+const BASE_URL = (process.env.INDEXING_API_BASE_URL || getSiteUrl())
   .trim()
   .replace(/\/+$/, '')
 
