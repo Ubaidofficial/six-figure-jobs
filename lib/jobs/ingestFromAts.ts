@@ -547,6 +547,7 @@ function existingJobSelect() {
     id: true,
     externalId: true,
     title: true,
+    roleSlug: true,
     company: true,
     companyId: true,
     companyLogo: true,

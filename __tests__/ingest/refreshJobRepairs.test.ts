@@ -62,4 +62,12 @@ describe('refreshing a stored job', () => {
     expect(data).not.toHaveProperty('postedAt')
     expect(data).not.toHaveProperty('countryCode')
   })
+
+  it('fills an empty role, from the title or "other", and never changes a stored one', async () => {
+    expect((await refresh(stored({ roleSlug: null }), { title: 'Executive Assistant' })).roleSlug).toBe('executive-assistant')
+    expect((await refresh(stored({ roleSlug: null }), { title: 'Strategic Finance Associate' })).roleSlug).toBe('other')
+    expect(await refresh(stored({ roleSlug: 'software-engineer' }), { title: 'Executive Assistant' })).not.toHaveProperty('roleSlug')
+    // A row read without its role (a loader that did not select it) is left alone.
+    expect(await refresh(stored(), { title: 'Executive Assistant' })).not.toHaveProperty('roleSlug')
+  })
 })
