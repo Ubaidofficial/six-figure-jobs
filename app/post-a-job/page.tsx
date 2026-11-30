@@ -1,12 +1,13 @@
 import type { Metadata } from 'next'
-import { ArrowRight, CalendarClock, Check, Mail, MousePointerClick, ShieldCheck, Target } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 
-import Link from '@/components/ui/Link'
+import strip from '@/components/sponsors/SponsorStrip.module.css'
 import { loadPublicSiteStats } from '@/lib/jobs/publicStats'
 import { loadSiteCounts } from '@/lib/jobs/siteCounts'
 import { SITE_NAME, getSiteUrl } from '@/lib/seo/site'
-import { SPONSOR_SLOT_COUNT } from '@/lib/sponsors/slots'
+import { SPONSOR_SLOT_COUNT, loadSponsorSlots, slotAvailability, type SlotAvailability } from '@/lib/sponsors/slots'
 
+import { AdvertiseForm } from './AdvertiseForm'
 import styles from './page.module.css'
 
 const SITE_URL = getSiteUrl()
@@ -16,204 +17,175 @@ const CONTACT = 'support@6figjobs.com'
 // new site should have in search, like /about). It carries no hreflang. Linked from the header and footer.
 export const metadata: Metadata = {
   title: `Advertise on ${SITE_NAME}`,
-  description: 'Put your company in front of people searching for $100k+ jobs, with a clearly labelled sponsored placement.',
+  description:
+    'Sponsor the top of the job list where people compare $100k+ jobs. Two clearly labelled slots, dates you choose, visits tagged for your analytics.',
   alternates: { canonical: `${SITE_URL}/post-a-job` },
   robots: { index: true, follow: true },
 }
 
-// The live numbers come from the database; kept for ten minutes. If they cannot be read, the strip is left out.
+// The live numbers and the open slots come from the database; kept for ten minutes.
 export const revalidate = 600
 
-const mailto = (subject: string, body: string) =>
-  `mailto:${CONTACT}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+type Stats = { jobs: number; companies: number; countries: number | null }
 
-const REQUEST_RATES = mailto(
-  'Sponsored placement',
-  [
-    'Company or product:',
-    'What you want to promote (and the link):',
-    'Preferred dates:',
-    '',
-    'Please reply with availability and rates.',
-  ].join('\n'),
-)
-
-async function loadStats(): Promise<{ jobs: number; companies: number; countries: number } | null> {
+// The job and company counts are what the page needs; the country count is a slower query and is left out on its own
+// when it fails, so one slow query never hides the whole strip.
+async function loadStats(): Promise<Stats | null> {
   try {
-    const [stats, counts] = await Promise.all([loadPublicSiteStats(), loadSiteCounts()])
-    return { jobs: stats.totalJobs, companies: stats.totalCompaniesHiring, countries: counts.byCountry.length }
+    const [stats, counts] = await Promise.all([loadPublicSiteStats(), loadSiteCounts().catch(() => null)])
+    return { jobs: stats.totalJobs, companies: stats.totalCompaniesHiring, countries: counts?.byCountry.length || null }
   } catch {
     return null
   }
 }
 
 const n = (value: number) => value.toLocaleString('en-US')
+const day = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
-const REASONS = [
-  {
-    icon: Target,
-    title: 'A focused audience',
-    text: 'Every job here shows a published salary of six figures or more, so the people reading are comparing high-paying roles, not browsing everything.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Clearly labelled',
-    text: 'Always marked "Sponsored", and the link is flagged as a paid link. It never changes how jobs are ordered and it is never presented as a job.',
-  },
-  {
-    icon: MousePointerClick,
-    title: 'Visits you can see',
-    text: 'Your link is tagged, so the visits from us show up in your own analytics. You choose the page it points to.',
-  },
-  {
-    icon: CalendarClock,
-    title: 'No lock-in',
-    text: 'We agree the dates up front. A placement ends on its last day by itself, so there is nothing to cancel and nothing to forget.',
-  },
-]
+function availabilityText(a: SlotAvailability): string {
+  if (a.open === a.total) return `${a.total} of ${a.total} slots open`
+  if (a.open > 0) return `${a.open} of ${a.total} slots open`
+  return a.nextOpen ? `Both slots booked · next opens ${day(a.nextOpen)}` : 'Both slots booked · ask for the next dates'
+}
 
-const STEPS = [
-  { title: 'Tell us what to promote', text: 'Your company, product or hiring page, the link, and the dates you want.' },
-  { title: 'We confirm availability and rate', text: 'We reply by email. Nothing is booked until we have agreed both.' },
-  { title: 'Your card goes live', text: 'It shows above the job list on the home page and /jobs until its last day, then ends.' },
+const SPEC: [string, string][] = [
+  ['Where', 'Top of the home page and of /jobs, directly above the job list'],
+  ['Slots', `${SPONSOR_SLOT_COUNT} at a time, side by side. Never more, never rotated out`],
+  ['Your card', 'Name, logo and one line of up to 140 characters, linking to any https page you choose'],
+  ['Labelling', 'Marked "Sponsored", link flagged rel="sponsored". It never changes the order of jobs'],
+  ['Tracking', 'utm_source=6figjobs and utm_medium=sponsored added to your link, so visits show up in your analytics'],
+  ['Dates', 'You choose the start and length. It ends on its last day by itself: nothing to cancel'],
+  ['Price', 'Quoted by email for your dates, before anything is booked'],
 ]
 
 const FAQ = [
   {
     q: 'Who can advertise?',
-    a: 'Anything useful to people looking for $100k+ jobs: a company’s hiring page, a developer tool, a career service. We may decline a placement that is misleading or unrelated.',
+    a: 'Anything useful to people looking for $100k+ jobs: a company’s hiring page, a developer tool, a career service. We decline anything misleading or unrelated.',
   },
   {
-    q: 'How many placements are there?',
-    a: `Only ${SPONSOR_SLOT_COUNT} at a time, so each one stays visible. Tell us your dates and we will say what is free.`,
+    q: 'Can I post a job instead?',
+    a: 'There is nothing to post. We list jobs from employers’ careers pages and applicant tracking systems automatically and free, when the posting publishes a salary at or above the six-figure floor for its currency. If yours are missing, choose “Get our jobs listed” in the form.',
   },
   {
-    q: 'Does it change which jobs people see?',
-    a: 'No. It does not change how jobs are ordered and it does not add a job to the listings. It is a separate card, always labelled "Sponsored".',
-  },
-  {
-    q: 'How do I see the results?',
-    a: 'We tag the link you give us, so visits from this site appear in your own analytics under their own source and campaign.',
-  },
-  {
-    q: 'What does it cost?',
-    a: 'It depends on the dates. Ask for rates and we will reply with availability and a price.',
-  },
-  {
-    q: 'I want my jobs listed, not an ad.',
-    a: 'That happens automatically and is free. We collect jobs from employers’ careers pages and the systems they post on, and list the ones that publish a salary at or above the six-figure floor for their currency.',
+    q: 'Does a sponsor get better placement for its jobs?',
+    a: 'No. The sponsored card is separate from the listings. It does not add a job, move a job or change any ranking.',
   },
 ]
 
 export default async function PostAJobPage() {
-  const stats = await loadStats()
+  const [stats, active] = await Promise.all([loadStats(), loadSponsorSlots()])
+  const availability = slotAvailability(active)
 
   return (
     <main className={styles.page}>
       <section className={styles.hero}>
-        <p className={styles.eyebrow}>Advertise on {SITE_NAME}</p>
-        <h1 className={styles.title}>
-          Get in front of people searching for <span className={styles.accent}>$100k+ jobs</span>
-        </h1>
-        <p className={styles.lede}>
-          A sponsored card above the job list puts your company, hiring page or product where high earners are already
-          comparing roles.
-        </p>
-        <div className={styles.actions}>
-          <a className={styles.primary} href={REQUEST_RATES}>
-            <Mail aria-hidden="true" size={18} /> Request rates and availability
-          </a>
-          <a className={styles.secondary} href="#how-it-works">
-            How it works <ArrowRight aria-hidden="true" size={16} />
-          </a>
+        <div className={styles.heroCopy}>
+          <p className={styles.eyebrow}>Advertise</p>
+          <h1 className={styles.title}>
+            Sponsor the top of the <span className={styles.accent}>$100k+</span> job list
+          </h1>
+          <p className={styles.lede}>
+            Your card sits above {stats ? `${n(stats.jobs)} jobs` : 'the jobs'} on the home page and on /jobs, where people
+            compare roles that publish a six-figure salary. Two slots, the dates you choose.
+          </p>
+          <p className={styles.availability} data-open={availability.open > 0 || undefined}>
+            <span className={styles.dot} aria-hidden="true" /> {availabilityText(availability)}
+          </p>
+          <div className={styles.actions}>
+            <a className={styles.primary} href="#book">
+              Check availability <ArrowRight aria-hidden="true" size={18} />
+            </a>
+            <a className={styles.textLink} href="#hiring">
+              Hiring? Your jobs are listed free
+            </a>
+          </div>
         </div>
 
-        {stats ? (
-          <ul className={styles.stats} aria-label="The site today">
-            <li>
-              <span className={styles.statNumber}>{n(stats.jobs)}</span>
-              <span className={styles.statLabel}>live jobs with a published six-figure salary</span>
-            </li>
-            <li>
-              <span className={styles.statNumber}>{n(stats.companies)}</span>
-              <span className={styles.statLabel}>companies hiring now</span>
-            </li>
+        <figure className={styles.preview} aria-label="Preview: how a sponsored card appears above the job list">
+          <div className={strip.strip}>
+            <p className={strip.label}>Sponsored</p>
+            <div className={strip.card}>
+              <span className={styles.previewLogo} aria-hidden="true">
+                A
+              </span>
+              <span className={strip.text}>
+                <span className={strip.name}>Acme Analytics</span>
+                <span className={strip.blurb}>Hiring senior data engineers in Berlin and remote EU. €110k–€140k.</span>
+              </span>
+            </div>
+          </div>
+          <div className={styles.ghostJobs} aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className={styles.ghostJob}>
+                <span className={styles.ghostLogo} />
+                <span className={styles.ghostLines}>
+                  <span />
+                  <span />
+                </span>
+                <span className={styles.ghostPay} />
+              </div>
+            ))}
+          </div>
+          <figcaption className={styles.previewCaption}>How your card appears above the job list</figcaption>
+        </figure>
+      </section>
+
+      {stats ? (
+        <ul className={styles.stats} aria-label="The site today">
+          <li>
+            <span className={styles.statNumber}>{n(stats.jobs)}</span>
+            <span className={styles.statLabel}>live jobs, each with a published $100k+ salary</span>
+          </li>
+          <li>
+            <span className={styles.statNumber}>{n(stats.companies)}</span>
+            <span className={styles.statLabel}>companies hiring now</span>
+          </li>
+          {stats.countries ? (
             <li>
               <span className={styles.statNumber}>{n(stats.countries)}</span>
               <span className={styles.statLabel}>countries</span>
             </li>
-          </ul>
-        ) : null}
-      </section>
+          ) : null}
+        </ul>
+      ) : null}
 
-      <section className={styles.section} aria-labelledby="why">
-        <h2 id="why" className={styles.h2}>
-          Why advertise here
+      <section id="how-it-works" className={styles.section} aria-labelledby="placement">
+        <h2 id="placement" className={styles.h2}>
+          The placement
         </h2>
-        <div className={styles.cards}>
-          {REASONS.map(({ icon: Icon, title, text }) => (
-            <article key={title} className={styles.card}>
-              <span className={styles.iconTile}>
-                <Icon aria-hidden="true" size={20} />
-              </span>
-              <h3 className={styles.h3}>{title}</h3>
-              <p className={styles.muted}>{text}</p>
-            </article>
+        <dl className={styles.spec}>
+          {SPEC.map(([term, detail]) => (
+            <div key={term} className={styles.specRow}>
+              <dt>{term}</dt>
+              <dd>{detail}</dd>
+            </div>
           ))}
-        </div>
+        </dl>
       </section>
 
-      <section className={`${styles.section} ${styles.split}`} aria-labelledby="what">
-        <div>
-          <h2 id="what" className={styles.h2}>
-            What you get
+      <section id="book" className={`${styles.section} ${styles.book}`} aria-labelledby="book-title">
+        <div className={styles.bookIntro}>
+          <h2 id="book-title" className={styles.h2}>
+            Book a slot
           </h2>
-          <ul className={styles.checks}>
-            <li>
-              <Check aria-hidden="true" size={18} /> A card with your name, logo and one line of text
-            </li>
-            <li>
-              <Check aria-hidden="true" size={18} /> Shown above the job list on the home page and on /jobs
-            </li>
-            <li>
-              <Check aria-hidden="true" size={18} /> A link to the page you choose, tagged for your analytics
-            </li>
-            <li>
-              <Check aria-hidden="true" size={18} /> Only {SPONSOR_SLOT_COUNT} placements at a time
-            </li>
-            <li>
-              <Check aria-hidden="true" size={18} /> Dates agreed up front, ending on their own
-            </li>
-          </ul>
+          <p className={styles.bookText}>
+            Tell us what to promote and when. We check the calendar and reply by email with open dates and a price.
+          </p>
+          <p className={styles.availability} data-open={availability.open > 0 || undefined}>
+            <span className={styles.dot} aria-hidden="true" /> {availabilityText(availability)}
+          </p>
+          <p id="hiring" className={styles.hiring}>
+            <strong>Hiring?</strong> You don&rsquo;t need to post or pay. Jobs that publish a six-figure salary are picked
+            up from your careers page automatically. If yours are missing, pick &ldquo;Get our jobs listed&rdquo; and send
+            the link.
+          </p>
+          <p className={styles.fine}>
+            Prefer email? <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+          </p>
         </div>
-
-        <div className={styles.mock} aria-label="Example of a sponsored card">
-          <p className={styles.mockLabel}>Sponsored · example</p>
-          <div className={styles.mockCard}>
-            <span className={styles.mockLogo} aria-hidden="true">
-              Y
-            </span>
-            <span className={styles.mockText}>
-              <span className={styles.mockName}>Your company</span>
-              <span className={styles.mockBlurb}>One line about what you want people to know.</span>
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <section id="how-it-works" className={styles.section} aria-labelledby="how">
-        <h2 id="how" className={styles.h2}>
-          How it works
-        </h2>
-        <ol className={styles.steps}>
-          {STEPS.map((step, i) => (
-            <li key={step.title} className={styles.step}>
-              <span className={styles.stepNumber}>{i + 1}</span>
-              <h3 className={styles.h3}>{step.title}</h3>
-              <p className={styles.muted}>{step.text}</p>
-            </li>
-          ))}
-        </ol>
+        <AdvertiseForm />
       </section>
 
       <section className={styles.section} aria-labelledby="faq">
@@ -228,22 +200,6 @@ export default async function PostAJobPage() {
             </details>
           ))}
         </div>
-      </section>
-
-      <section className={styles.band} aria-labelledby="cta">
-        <h2 id="cta" className={styles.bandTitle}>
-          Ready to reach high earners?
-        </h2>
-        <p className={styles.bandText}>
-          Tell us who you are, what you want to promote and when. We reply with availability and a price. See also{' '}
-          <Link className={styles.bandLink} href="/method">
-            how the site works
-          </Link>
-          .
-        </p>
-        <a className={styles.primary} href={REQUEST_RATES}>
-          <Mail aria-hidden="true" size={18} /> Request rates and availability
-        </a>
       </section>
     </main>
   )

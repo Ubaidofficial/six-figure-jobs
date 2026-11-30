@@ -74,3 +74,15 @@ export async function loadSponsorSlots(): Promise<SponsorSlot[]> {
     return []
   }
 }
+
+export type SlotAvailability = { open: number; total: number; /** When every slot is taken: the first day one frees up (YYYY-MM-DD, UTC). */ nextOpen: string | null }
+
+/** Pure: how many slots are free given the ones showing now, and, when none is, the day after the earliest last day. */
+export function slotAvailability(active: Pick<SponsorSlot, 'until'>[], total: number = SPONSOR_SLOT_COUNT): SlotAvailability {
+  const open = Math.max(0, total - active.length)
+  if (open > 0 || active.length === 0) return { open, total, nextOpen: null }
+  const ends = active.map((s) => endOfDayUtc(s.until)).filter((d): d is Date => d !== null)
+  if (ends.length === 0) return { open, total, nextOpen: null }
+  const next = new Date(Math.min(...ends.map((d) => d.getTime())) + 1)
+  return { open, total, nextOpen: next.toISOString().slice(0, 10) }
+}
