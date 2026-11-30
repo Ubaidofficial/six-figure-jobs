@@ -3,17 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 jest.mock('@/lib/jobs/publicStats', () => ({ loadPublicSiteStats: jest.fn() }))
 jest.mock('@/lib/jobs/siteCounts', () => ({ loadSiteCounts: jest.fn() }))
+jest.mock('@/lib/sponsors/slots', () => ({ ...jest.requireActual('@/lib/sponsors/slots'), loadSponsorSlots: jest.fn() }))
 jest.mock('../../app/post-a-job/page.module.css', () => new Proxy({}, { get: (_t, key) => String(key) }))
-jest.mock('@/components/ui/Link', () => ({
-  __esModule: true,
-  default: ({ href, children, className }: { href: string; children: unknown; className?: string }) =>
-    createElement('a', { href, className }, children as never),
-}))
+jest.mock('@/components/sponsors/SponsorStrip.module.css', () => new Proxy({}, { get: (_t, key) => String(key) }))
+jest.mock('../../app/post-a-job/AdvertiseForm', () => ({ AdvertiseForm: () => createElement('form', { 'data-testid': 'advertise-form' }) }))
 
 import PostAJobPage, { metadata } from '../../app/post-a-job/page'
 import { loadPublicSiteStats } from '@/lib/jobs/publicStats'
 import { loadSiteCounts } from '@/lib/jobs/siteCounts'
-import { SPONSOR_SLOT_COUNT } from '@/lib/sponsors/slots'
+import { loadSponsorSlots } from '@/lib/sponsors/slots'
 
 const render = async () => renderToStaticMarkup(await PostAJobPage())
 
@@ -21,6 +19,7 @@ describe('advertise page', () => {
   beforeEach(() => {
     ;(loadPublicSiteStats as jest.Mock).mockResolvedValue({ totalJobs: 13272, totalCompaniesHiring: 3178 })
     ;(loadSiteCounts as jest.Mock).mockResolvedValue({ byCountry: new Array(24).fill({ code: 'US', count: 1 }) })
+    ;(loadSponsorSlots as jest.Mock).mockResolvedValue([])
   })
 
   it('is indexable (first sitemap wave) and keeps its canonical', () => {
@@ -35,24 +34,48 @@ describe('advertise page', () => {
     expect(html).toContain('>24<')
   })
 
-  it('leaves the numbers out, and still renders, when the database cannot be read', async () => {
+  it('keeps the job and company numbers when only the country count fails', async () => {
+    ;(loadSiteCounts as jest.Mock).mockRejectedValue(new Error('timeout'))
+    const html = await render()
+    expect(html).toContain('13,272')
+    expect(html).not.toContain('>countries<')
+  })
+
+  it('leaves the numbers out, and still renders the form, when the database cannot be read', async () => {
     ;(loadPublicSiteStats as jest.Mock).mockRejectedValue(new Error('db down'))
     const html = await render()
     expect(html).not.toContain('The site today')
-    expect(html).toContain('Request rates and availability')
+    expect(html).toContain('data-testid="advertise-form"')
   })
 
-  it('asks for rates by email with a prefilled subject, and states no price', async () => {
+  it('books through the on-page form, not a mailto: link, and states no price', async () => {
     const html = await render()
-    expect(html).toContain('href="mailto:support@6figjobs.com?subject=Sponsored%20placement')
+    expect(html).toContain('href="#book"')
+    expect(html).toContain('id="book"')
+    expect(html).not.toContain('mailto:support@6figjobs.com?')
     expect(html).not.toMatch(/\$\s?\d{2,}[\d,]*\s*(\/|per)\s*(mo|month|week)/i)
   })
 
-  it('states the real rules: limited slots, always labelled, no effect on job order', async () => {
+  it('keeps the #how-it-works anchor that old links point to', async () => {
+    expect(await render()).toContain('id="how-it-works"')
+  })
+
+  it('shows how many slots are open, and the next open day when both are taken', async () => {
+    expect(await render()).toContain('2 of 2 slots open')
+    ;(loadSponsorSlots as jest.Mock).mockResolvedValue([{ until: '2026-12-20' }, { until: '2026-12-12' }])
+    expect(await render()).toContain('Both slots booked · next opens Dec 13')
+  })
+
+  it('tells employers their jobs are listed free, with no posting', async () => {
     const html = await render()
-    expect(html).toContain(`Only ${SPONSOR_SLOT_COUNT} placements at a time`)
+    expect(html).toContain('id="hiring"')
+    expect(html).toContain('listed free')
+  })
+
+  it('states the real rules: always labelled, no effect on job order', async () => {
+    const html = await render()
     expect(html).toContain('Sponsored')
-    expect(html).toContain('does not change how jobs are ordered')
+    expect(html).toContain('never changes the order of jobs')
   })
 
   it('does not claim visitor or traffic numbers it cannot back', async () => {

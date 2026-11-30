@@ -13,6 +13,7 @@ const TYPE_LABELS: Record<string, string> = {
   'recruiter-posting': 'Recruiter posting',
   'fake-job': 'Fake or scam job',
   'job-other': 'Job report',
+  advertise: 'Advertising request',
   suggestion: 'Suggestion',
   other: 'Other',
 }
