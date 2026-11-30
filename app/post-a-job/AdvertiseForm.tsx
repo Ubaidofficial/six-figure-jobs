@@ -3,7 +3,7 @@
 // The booking form on the advertise page. Posts to /api/advertise; on success the form is replaced by a confirmation.
 import { useState, type FormEvent } from 'react'
 
-import { ADVERTISE_DURATIONS, ADVERTISE_GOALS, type AdvertiseGoal } from '@/lib/sponsors/advertiseRequest'
+import { ADVERTISE_DURATIONS, ADVERTISE_GOALS, sponsorPriceFor, type AdvertiseGoal } from '@/lib/sponsors/advertiseRequest'
 
 import styles from './page.module.css'
 
@@ -37,7 +37,7 @@ export function AdvertiseForm() {
         <p className={styles.sentTitle}>Request received</p>
         <p className={styles.sentText}>
           We&rsquo;ll reply to <strong>{state.email}</strong>
-          {goal === 'sponsor' ? ' with open dates and a price. Nothing is booked until you confirm.' : '.'}
+          {goal === 'sponsor' ? ' with open dates and how to pay. Nothing is booked until you confirm.' : '.'}
         </p>
       </div>
     )
@@ -95,7 +95,9 @@ export function AdvertiseForm() {
             <span className={styles.label}>How long</span>
             <select name="duration" defaultValue="2 weeks">
               {ADVERTISE_DURATIONS.map((d) => (
-                <option key={d}>{d}</option>
+                <option key={d} value={d}>
+                  {sponsorPriceFor(d) ? `${d} · ${sponsorPriceFor(d)}` : d}
+                </option>
               ))}
             </select>
           </label>

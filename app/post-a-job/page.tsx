@@ -5,6 +5,7 @@ import strip from '@/components/sponsors/SponsorStrip.module.css'
 import { loadPublicSiteStats } from '@/lib/jobs/publicStats'
 import { loadSiteCounts } from '@/lib/jobs/siteCounts'
 import { SITE_NAME, getSiteUrl } from '@/lib/seo/site'
+import { SPONSOR_MIN_DAYS, SPONSOR_PRICE_PER_DAY_USD, SPONSOR_PRICE_TEXT } from '@/lib/sponsors/advertiseRequest'
 import { SPONSOR_SLOT_COUNT, loadSponsorSlots, slotAvailability, type SlotAvailability } from '@/lib/sponsors/slots'
 
 import { AdvertiseForm } from './AdvertiseForm'
@@ -18,7 +19,7 @@ const CONTACT = 'support@6figjobs.com'
 export const metadata: Metadata = {
   title: `Advertise on ${SITE_NAME}`,
   description:
-    'Sponsor the top of the job list where people compare $100k+ jobs. Two clearly labelled slots, dates you choose, visits tagged for your analytics.',
+    'Sponsor the top of the job list where people compare $100k+ jobs. $1 a day, two clearly labelled slots, the dates you choose, visits tagged for your analytics.',
   alternates: { canonical: `${SITE_URL}/post-a-job` },
   robots: { index: true, follow: true },
 }
@@ -56,7 +57,10 @@ const SPEC: [string, string][] = [
   ['Labelling', 'Marked "Sponsored", link flagged rel="sponsored". It never changes the order of jobs'],
   ['Tracking', 'utm_source=6figjobs and utm_medium=sponsored added to your link, so visits show up in your analytics'],
   ['Dates', 'You choose the start and length. It ends on its last day by itself: nothing to cancel'],
-  ['Price', 'Quoted by email for your dates, before anything is booked'],
+  [
+    'Price',
+    `${SPONSOR_PRICE_TEXT} ($${SPONSOR_MIN_DAYS * SPONSOR_PRICE_PER_DAY_USD} a week, $${30 * SPONSOR_PRICE_PER_DAY_USD} for 30 days). Nothing is charged until we confirm your dates`,
+  ],
 ]
 
 const FAQ = [
@@ -88,7 +92,7 @@ export default async function PostAJobPage() {
           </h1>
           <p className={styles.lede}>
             Your card sits above {stats ? `${n(stats.jobs)} jobs` : 'the jobs'} on the home page and on /jobs, where people
-            compare roles that publish a six-figure salary. Two slots, the dates you choose.
+            compare roles that publish a six-figure salary. Two slots, the dates you choose, ${SPONSOR_PRICE_PER_DAY_USD} a day.
           </p>
           <p className={styles.availability} data-open={availability.open > 0 || undefined}>
             <span className={styles.dot} aria-hidden="true" /> {availabilityText(availability)}
@@ -171,7 +175,7 @@ export default async function PostAJobPage() {
             Book a slot
           </h2>
           <p className={styles.bookText}>
-            Tell us what to promote and when. We check the calendar and reply by email with open dates and a price.
+            Tell us what to promote and when. We check the calendar and reply by email with open dates. {SPONSOR_PRICE_TEXT}.
           </p>
           <p className={styles.availability} data-open={availability.open > 0 || undefined}>
             <span className={styles.dot} aria-hidden="true" /> {availabilityText(availability)}

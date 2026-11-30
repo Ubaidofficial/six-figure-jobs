@@ -48,12 +48,19 @@ describe('advertise page', () => {
     expect(html).toContain('data-testid="advertise-form"')
   })
 
-  it('books through the on-page form, not a mailto: link, and states no price', async () => {
+  it('books through the on-page form, not a mailto: link', async () => {
     const html = await render()
     expect(html).toContain('href="#book"')
     expect(html).toContain('id="book"')
     expect(html).not.toContain('mailto:support@6figjobs.com?')
-    expect(html).not.toMatch(/\$\s?\d{2,}[\d,]*\s*(\/|per)\s*(mo|month|week)/i)
+  })
+
+  // Owner's decision, 2026-11-30: a launch price of $1 a day, 7 days at least.
+  it('states the launch price in the hero, the spec list and the meta description', async () => {
+    const html = (await render()).replace(/<!-- -->/g, '')
+    expect(html).toContain('the dates you choose, $1 a day.')
+    expect(html).toContain('$1 per day, 7-day minimum ($7 a week, $30 for 30 days)')
+    expect(String(metadata.description)).toContain('$1 a day')
   })
 
   it('keeps the #how-it-works anchor that old links point to', async () => {

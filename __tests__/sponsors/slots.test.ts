@@ -1,4 +1,5 @@
 import { buildSponsorSlots, endOfDayUtc, httpsUrl, slotAvailability } from '@/lib/sponsors/slots'
+import { sponsorPriceFor } from '@/lib/sponsors/advertiseRequest'
 
 const now = new Date('2026-11-13T12:00:00Z')
 const full = (n: number, over: Record<string, string> = {}) => ({
@@ -83,5 +84,11 @@ describe('slotAvailability', () => {
   it('gives the day after the earliest last day when every slot is taken', () => {
     expect(slotAvailability([{ until: '2026-12-31' }, { until: '2026-12-12' }], 2)).toEqual({ open: 0, total: 2, nextOpen: '2026-12-13' })
     expect(slotAvailability([{ until: '2026-12-31' }, { until: '2027-01-05' }], 2).nextOpen).toBe('2027-01-01')
+  })
+})
+
+describe('sponsorPriceFor', () => {
+  it('gives the total for each length on the form at $1 a day', () => {
+    expect(['1 week', '2 weeks', '4 weeks', 'Not sure yet'].map(sponsorPriceFor)).toEqual(['$7', '$14', '$28', null])
   })
 })
