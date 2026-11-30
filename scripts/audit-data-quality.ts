@@ -15,7 +15,7 @@ async function main() {
   // 1. Apply links must point at real employers — no aggregators, no ad-redirects.
   const withApply = await prisma.job.findMany({
     where: { isExpired: false, applyUrl: { not: null } },
-    select: { id: true, applyUrl: true, source: true },
+    select: { id: true, applyUrl: true, source: true, title: true, companyId: true, createdAt: true },
   })
   const badApply = withApply.filter((j) => {
     const url = j.applyUrl as string
@@ -64,16 +64,20 @@ async function main() {
   })
 
   // 5. No two active jobs should share the exact same apply URL (true duplicates).
-  const byApply = new Map<string, number>()
+  const byApply = new Map<string, typeof withApply>()
   for (const j of withApply) {
     const k = (j.applyUrl as string).trim()
-    byApply.set(k, (byApply.get(k) ?? 0) + 1)
+    byApply.set(k, [...(byApply.get(k) ?? []), j])
   }
-  const dupUrls = [...byApply.entries()].filter(([, n]) => n > 1)
+  const dupUrls = [...byApply.entries()].filter(([, jobs]) => jobs.length > 1)
   checks.push({
     name: 'duplicate_apply_url',
-    bad: dupUrls.reduce((sum, [, n]) => sum + (n - 1), 0),
-    sample: dupUrls.slice(0, 5).map(([u, n]) => `${n}× ${u}`),
+    bad: dupUrls.reduce((sum, [, jobs]) => sum + (jobs.length - 1), 0),
+    // Each job too (source, company, title, created), so the cause can be read from the log: two sources, or a title
+    // that changed between imports (2026-11-30: two failures, the log named only the link).
+    sample: dupUrls.slice(0, 5).map(([u, jobs]) =>
+      [`${jobs.length}× ${u}`, ...jobs.map((j) => `  ${j.id} [${j.source}] company=${j.companyId} created=${j.createdAt.toISOString().slice(0, 10)}: ${j.title}`)].join('\n           '),
+    ),
   })
 
   let failed = 0
