@@ -37,6 +37,9 @@ describe('cleanJobTitle', () => {
     ['Insurance Defense Associate - $130K-$140K - US, Remote', null, 'Insurance Defense Associate - US, Remote'],
     ['Employment Defense Senior Associate - $125K-$180K - Los Angeles, Remote', null, 'Employment Defense Senior Associate - Los Angeles, Remote'],
     ['Staff Engineer | $200k-$250k | Remote', null, 'Staff Engineer | Remote'],
+    // Live, 2026-12-01 dry run: a range written across " - " is one part.
+    ['Lead Software Engineer - Java - Investment Bank - London - £100K - £130K - On-site 5 days a week', null, 'Lead Software Engineer - Java - Investment Bank - London - On-site 5 days a week'],
+    ['Senior Data Engineer, Payments - $110,000 - $130,000 A Year - Remote', null, 'Senior Data Engineer, Payments - Remote'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -61,6 +64,8 @@ describe('cleanJobTitle', () => {
     'Full time Hospice On Call After Hours RN with $15,000 New Hire Bonus + PENSION',
     // A requisition number in the middle is not pay.
     'Data Engineer - 2025652 - Remote',
+    // Live, 2026-12-01 dry run: half of this range was removed ("Remote (US) - $320K + Equity").
+    'Staff Backend Engineer | Data & AI Marketing Platform | Remote (US) | $180K - $320K + Equity',
   ])('leaves "%s" alone', (title) => {
     expect(cleanJobTitle(title)).toBe(title)
   })
