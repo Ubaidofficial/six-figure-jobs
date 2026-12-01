@@ -54,6 +54,14 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
     return kept.length > 0 && kept.length < parts.length ? whole.replace(inner, kept.join(', ')) : whole
   })
 
+  // 2b. Pay as a whole middle part: "Corporate Senior Associate - $225K-$275K - New York, Remote" (2026-12-01 quality
+  // snapshot, odd_title). Only a part that is nothing but pay, never the first, and never one after a "bonus" part.
+  const segs = t.split(/(\s+[-–|]\s+)/)
+  for (let i = 2; i < segs.length - 1; i += 2) {
+    if (isPay(segs[i]) && !/\bbonus\s*$/i.test(segs[i - 2])) segs.splice(i - 1, 2, '', '')
+  }
+  t = segs.join('')
+
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
   const m = tail.exec(t)
