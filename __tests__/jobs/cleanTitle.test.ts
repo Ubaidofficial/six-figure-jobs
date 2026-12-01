@@ -32,6 +32,14 @@ describe('cleanJobTitle', () => {
       'Member of Technical Staff, Research Engineering (RL) (Remote, Full-time) — Micro1 via AI Gig Scout',
     ],
     ['Director of Robotics Research (Remote, Full-time, $250k–$350k/yr) — Micro1 via AI Gig Scout', null, 'Director of Robotics Research (Remote, Full-time) — Micro1 via AI Gig Scout'],
+    // Live, 2026-12-01 quality snapshot (odd_title, freehire): pay as a whole middle part.
+    ['Corporate Senior Associate - $225K-$275K - New York, Remote', null, 'Corporate Senior Associate - New York, Remote'],
+    ['Insurance Defense Associate - $130K-$140K - US, Remote', null, 'Insurance Defense Associate - US, Remote'],
+    ['Employment Defense Senior Associate - $125K-$180K - Los Angeles, Remote', null, 'Employment Defense Senior Associate - Los Angeles, Remote'],
+    ['Staff Engineer | $200k-$250k | Remote', null, 'Staff Engineer | Remote'],
+    // Live, 2026-12-01 dry run: a range written across " - " is one part.
+    ['Lead Software Engineer - Java - Investment Bank - London - £100K - £130K - On-site 5 days a week', null, 'Lead Software Engineer - Java - Investment Bank - London - On-site 5 days a week'],
+    ['Senior Data Engineer, Payments - $110,000 - $130,000 A Year - Remote', null, 'Senior Data Engineer, Payments - Remote'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -50,6 +58,14 @@ describe('cleanJobTitle', () => {
     'Sales Director (EMEA, 401k match)',
     // Live, 2026-11-30 dry run: a sign-on bonus is not the job's pay, and dropping it left "- SIGN-ON BONUS".
     'Information Systems Security Officer (ISSO) III - SIGN-ON BONUS UP TO $10,000',
+    // An amount after a "bonus" part is the bonus, in the middle too.
+    'Registered Nurse - Sign-On Bonus - $10,000 - Night Shift',
+    // Live, 2026-12-01: a bonus is not the job's pay.
+    'Full time Hospice On Call After Hours RN with $15,000 New Hire Bonus + PENSION',
+    // A requisition number in the middle is not pay.
+    'Data Engineer - 2025652 - Remote',
+    // Live, 2026-12-01 dry run: half of this range was removed ("Remote (US) - $320K + Equity").
+    'Staff Backend Engineer | Data & AI Marketing Platform | Remote (US) | $180K - $320K + Equity',
   ])('leaves "%s" alone', (title) => {
     expect(cleanJobTitle(title)).toBe(title)
   })
