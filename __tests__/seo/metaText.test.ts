@@ -297,30 +297,38 @@ describe('companies index title', () => {
 
 describe('geo / skill / industry listing descriptions (same leads as the pages)', () => {
   const count = 1234
-  const families: Record<string, string[]> = {
-    city: CITY_TARGETS.map((c) =>
-      buildListingDescription(`$100k+ jobs in ${c.label}.`, [['Remote, hybrid and on-site roles.']], count),
-    ),
-    state: STATE_TARGETS.map((s) =>
-      buildListingDescription(`$100k+ jobs in ${s.name}.`, [['Remote, hybrid and on-site roles.']], count),
-    ),
-    skill: SKILL_TARGETS.map((s) =>
-      buildListingDescription(`$100k+ ${s.label} jobs.`, [['High-paying roles at top tech companies.']], count),
-    ),
-    industry: INDUSTRY_TARGETS.map((i) =>
-      buildListingDescription(
-        `$100k+ ${i.label} jobs.`,
-        [['Six-figure roles at top companies, with remote, hybrid and on-site options.', 'Six-figure roles at top companies.']],
-        count,
+  // Built inside each test, under the fixed clock of beforeAll: built here, at collection time, they took the real date
+  // and stopped matching freshnessClosing() once the real month left Nov 2026 (failed from 2026-12-01).
+  const families: Record<string, () => string[]> = {
+    city: () =>
+      CITY_TARGETS.map((c) =>
+        buildListingDescription(`$100k+ jobs in ${c.label}.`, [['Remote, hybrid and on-site roles.']], count),
       ),
-    ),
-    category: Object.values(JOB_CATEGORY_MAP).map((c) =>
-      buildListingDescription(`$100k+ ${c.label.toLowerCase()} jobs.`, [['Remote, hybrid and on-site roles.']], count),
-    ),
+    state: () =>
+      STATE_TARGETS.map((s) =>
+        buildListingDescription(`$100k+ jobs in ${s.name}.`, [['Remote, hybrid and on-site roles.']], count),
+      ),
+    skill: () =>
+      SKILL_TARGETS.map((s) =>
+        buildListingDescription(`$100k+ ${s.label} jobs.`, [['High-paying roles at top tech companies.']], count),
+      ),
+    industry: () =>
+      INDUSTRY_TARGETS.map((i) =>
+        buildListingDescription(
+          `$100k+ ${i.label} jobs.`,
+          [['Six-figure roles at top companies, with remote, hybrid and on-site options.', 'Six-figure roles at top companies.']],
+          count,
+        ),
+      ),
+    category: () =>
+      Object.values(JOB_CATEGORY_MAP).map((c) =>
+        buildListingDescription(`$100k+ ${c.label.toLowerCase()} jobs.`, [['Remote, hybrid and on-site roles.']], count),
+      ),
   }
 
-  for (const [name, list] of Object.entries(families)) {
+  for (const [name, build] of Object.entries(families)) {
     it(`${name}: within 155 characters, ends with the job count, unique per page`, () => {
+      const list = build()
       expect(list.length).toBeGreaterThan(0)
       for (const d of list) {
         expect(d.length).toBeLessThanOrEqual(DESCRIPTION_MAX)
@@ -331,7 +339,7 @@ describe('geo / skill / industry listing descriptions (same leads as the pages)'
   }
 
   it('city/state/skill/industry/category descriptions are at least 130 characters', () => {
-    for (const list of Object.values(families)) for (const d of list) expect(d.length).toBeGreaterThanOrEqual(DESCRIPTION_MIN)
+    for (const build of Object.values(families)) for (const d of build()) expect(d.length).toBeGreaterThanOrEqual(DESCRIPTION_MIN)
   })
 
   it('remote role and role x city descriptions are 130-155 characters for every role', () => {
