@@ -936,7 +936,18 @@ async function findExistingJob(
     where: { externalId_source: { externalId: input.externalId, source: input.source } },
     select: existingJobSelect(),
   })
-  return own ?? found
+  if (own ?? found) return own ?? found
+
+  // The same posting from another source (the employer's ATS and freehire, each with its own id, often another title or
+  // place) matched nothing above and was created as a second live row, which the self-heal then expired: 17 per full
+  // sync, 33 live at the 2026-12-01 quality snapshot (duplicate_apply_url). A live job of the company with the same apply
+  // link is the stored copy, as the self-heal already counts it (one live job per link); source priority then decides.
+  const link = cleanApplyUrlForSource(input.source, input.applyUrl, input.url)?.trim()
+  if (!link) return null
+  return prisma.job.findFirst({
+    where: { companyId: company.id, isExpired: false, applyUrl: link },
+    select: existingJobSelect(),
+  })
 }
 
 async function findExistingJobByKeys(
