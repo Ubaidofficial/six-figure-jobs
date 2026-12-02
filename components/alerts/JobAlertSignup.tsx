@@ -145,7 +145,7 @@ export function JobAlertSignup({ filters, label, variant = 'inline', title = 'Ge
           </p>
         </div>
       ) : (
-        <form className={styles.form} onSubmit={onSubmit} noValidate>
+        <form className={styles.form} onSubmit={onSubmit} noValidate data-sourcetrack-newsletter-form="true">
           <label htmlFor={`${id}-name`} className={styles.srOnly}>
             First name (optional)
           </label>
