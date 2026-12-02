@@ -191,7 +191,7 @@ export function JobAlertCard({ filters, label, newThisWeek }: { filters: AlertFi
                 <p className={styles.sub}>{label} · free weekly email, unsubscribe in one click</p>
               </div>
             </div>
-            <form className={styles.form} onSubmit={submit} noValidate>
+            <form className={styles.form} onSubmit={submit} noValidate data-sourcetrack-newsletter-form="true">
               <label htmlFor={`${id}-email`} className={styles.srOnly}>
                 Email address
               </label>
