@@ -39,3 +39,32 @@ describe('countryFromText: remote jobs that name a place', () => {
     expect(countryFromText('Remote')).toBeNull()
   })
 })
+
+// Live, 2026-12-02 database audit (missing_country, run 46831029770).
+describe('countryFromText: work words, US coasts and more country names', () => {
+  it.each([
+    ['Florida remote work', 'US'],
+    ['Remote/Home Colorado', 'US'],
+    ['TN - Tennessee - Field', 'US'],
+    ['Remote USA East Coast', 'US'],
+    ['Remote - US East', 'US'],
+    ['US West Coast', 'US'],
+    ['Remote: West Coast US', 'US'],
+    ['Chicago, Illinois; Remote: Midwest US', 'US'],
+    ['Remote - Vietnam', 'VN'],
+    ['Luxemburg, Luxemburg', 'LU'],
+    ['Calgary, AB, CAN', 'CA'],
+    ['KOHO (CAN)', 'CA'],
+  ])('reads "%s" as %s', (text, cc) => {
+    expect(countryFromText(text)).toBe(cc)
+  })
+
+  it.each(['Can be remote', 'West Virginia', 'Georgia', 'Boston or Remote', 'Texas'])('still reads nothing in "%s"', (text) => {
+    expect(countryFromText(text)).toBeNull()
+  })
+
+  it('keeps names that start with a direction', () => {
+    expect(countryFromText('Remote - North Carolina')).toBe('US')
+    expect(countryFromText('Johannesburg, South Africa')).toBe('ZA')
+  })
+})
