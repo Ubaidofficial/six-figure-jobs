@@ -107,10 +107,17 @@ const COUNTRY_ALIASES: Record<string, string> = {
   'royaume-uni': 'GB',
   // "Nottingham, ENG": UK addresses abbreviate England (read only as a whole part, never inside a word).
   eng: 'GB',
+  // 2026-12-02 audit (missing_country): "Remote - Vietnam" (the UN writes "Viet Nam"), "Luxemburg, Luxemburg" (German),
+  // "Calgary, AB, CAN" and "KOHO (CAN)". Each only as a whole part, so "Can be remote" is not Canada.
+  vietnam: 'VN',
+  luxemburg: 'LU',
+  can: 'CA',
 }
 
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").
-const FILLER = /\b(?:remote|virtual|hybrid|in|the|only|based|work from home|wfh)\b/g
+// "Florida remote work", "Remote/Home Colorado", "TN - Tennessee - Field", "Remote: West Coast US", "Midwest US" (2026-12-02
+// audit): the work words, and a coast or the Midwest beside the country, which name no other place.
+const FILLER = /\b(?:remote|virtual|hybrid|in|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
 
 /**
  * Location text that says nothing about a place: hiring systems fill the field with instructions or placeholders
@@ -133,7 +140,8 @@ export function isPlaceholderLocation(text: unknown): boolean {
  */
 export function countryFromText(text: unknown): string | null {
   if (typeof text !== 'string') return null
-  const lower = text.toLowerCase().replace(/\./g, '')
+  // "Remote - US East": a direction right after the country is part of it (not "East Timor" or "West Virginia": only after us/usa).
+  const lower = text.toLowerCase().replace(/\./g, '').replace(/\b(usa?)\s+(?:(?:east|west)\s+coast|east|west)\b/g, '$1')
   // A colon separates too: "Remote - US: Select locations", "US: Washington Remote Worker" (2026-11-25).
   const split = (s: string) => s.split(/[,;|/:–—]|\s-\s/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const bracketed = lower.replace(/[()[\]]/g, ',')
