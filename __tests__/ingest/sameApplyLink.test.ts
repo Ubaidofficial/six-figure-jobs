@@ -100,4 +100,38 @@ describe('a posting another source already imported, under the same apply link',
     expect(upsert).toHaveBeenCalledTimes(1)
     expect(result.status).toBe('created')
   })
+
+  // Live, 2026-12-03 quality snapshot: freehire stores many re-posts under a made-up company ("event-management",
+  // "data-business-intelligence"), so the same-company lookup above missed them. The posting id in the link finds the
+  // employer's own copy through the (source, externalId) index, whatever company it is stored under.
+  it("a job-board copy under another company record is matched by the posting id in its link", async () => {
+    const link = 'https://job-boards.greenhouse.io/modernhealth/jobs/8950375002'
+    const employerCopy = live({ id: 'ats:greenhouse:8950375002', externalId: '8950375002', companyId: 'modern-health', applyUrl: link, url: link })
+    findFirst.mockResolvedValue(null)
+    findMany.mockResolvedValue([])
+    findUnique.mockImplementation(async (args: { where: { externalId_source?: { externalId: string; source: string } } }) => {
+      const key = args.where.externalId_source
+      return key && key.source === ATS && key.externalId === '8950375002' ? employerCopy : null
+    })
+    upsert.mockResolvedValue({})
+    const result = await ingestJob(
+      input({ externalId: 'data-business-intelligence-yZjY1_7575f409', url: link, applyUrl: link, resolvedCompany: { id: 'data-business-intelligence', name: 'Data & Business Intelligence' } }),
+    )
+    expect(upsert).not.toHaveBeenCalled()
+    expect(result.status).toBe('skipped')
+    expect(result.jobId).toBe('ats:greenhouse:8950375002')
+  })
+
+  it('an expired employer copy is not matched by its posting id (the job-board copy is created)', async () => {
+    const link = 'https://jobs.ashbyhq.com/conveo/a2a11ccd-f802-4a7e-a480-f383d0e0f57f'
+    findFirst.mockResolvedValue(null)
+    findMany.mockResolvedValue([])
+    findUnique.mockImplementation(async (args: { where: { externalId_source?: { source: string } } }) =>
+      args.where.externalId_source?.source === 'ats:ashby' ? live({ id: 'ats:ashby:a2a11ccd', source: 'ats:ashby', isExpired: true }) : null,
+    )
+    upsert.mockResolvedValue({})
+    const result = await ingestJob(input({ url: link, applyUrl: link }))
+    expect(result.status).toBe('created')
+  })
 })
+
