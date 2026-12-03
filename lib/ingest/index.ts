@@ -28,6 +28,7 @@ import {
   inferCurrencyFromCountryCode,
   type SalarySource,
 } from '../normalizers/salary'
+import { atsPostingId } from '../jobs/crossSourceDuplicates'
 import { namesOnlyUsStateCodes, normalizeLocation as normalizeLocationData } from '../normalizers/location'
 import { countryCodeFromContext } from '../location/subdivisionCountry'
 import { countryFromCity, countryFromText, remoteWithoutSinglePlace } from '../location/jobLocation'
@@ -944,10 +945,32 @@ async function findExistingJob(
   // link is the stored copy, as the self-heal already counts it (one live job per link); source priority then decides.
   const link = cleanApplyUrlForSource(input.source, input.applyUrl, input.url)?.trim()
   if (!link) return null
-  return prisma.job.findFirst({
+  const sameLink = await prisma.job.findFirst({
     where: { companyId: company.id, isExpired: false, applyUrl: link },
     select: existingJobSelect(),
   })
+  if (sameLink) return sameLink
+
+  // freehire stores many re-posts under a made-up company ("event-management", "data-business-intelligence"), so the
+  // lookup above misses them (46 live pairs at the 2026-12-03 snapshot). A Greenhouse, Ashby or Lever link names the
+  // employer's posting id, which finds the employer's own copy through the (source, externalId) index, whatever company
+  // record holds it. Live copies only: an expired one does not keep a live re-post out.
+  const atsCopy = employerCopyIdentity(link, input.source)
+  if (!atsCopy) return null
+  const employer = await prisma.job.findUnique({ where: { externalId_source: atsCopy }, select: existingJobSelect() })
+  return employer && !employer.isExpired ? employer : null
+}
+
+/** The employer's own (source, externalId) a Greenhouse, Ashby or Lever link names, unless it is the incoming source. */
+function employerCopyIdentity(link: string, incomingSource: string): { source: string; externalId: string } | null {
+  const id = atsPostingId(link)
+  let identity: { source: string; externalId: string } | null = null
+  if (id?.startsWith('greenhouse:')) identity = { source: 'ats:greenhouse', externalId: id.slice('greenhouse:'.length) }
+  else if (id?.startsWith('uuid:')) {
+    const source = /lever\.co\//i.test(link) ? 'ats:lever' : /ashby/i.test(link) ? 'ats:ashby' : null
+    if (source) identity = { source, externalId: id.slice('uuid:'.length) }
+  }
+  return identity && identity.source !== incomingSource ? identity : null
 }
 
 async function findExistingJobByKeys(
