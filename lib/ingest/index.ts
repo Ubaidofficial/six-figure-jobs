@@ -1319,9 +1319,15 @@ export function processLocation(input: ScrapedJobInput) {
   // Remote jobs take a country only from the location text (stated or named in it), never from the city or the pay
   // currency: a remote job paid in dollars is not necessarily open only to the US. They used to take only the stated
   // one, so the examples above had no country and were missing from the country and region filters.
+  // "Boston, MA / Remote", "Long Beach, CA; Remote", "Boise, ID remote", "San Jose, California or Remote": a place the rules
+  // read, with a remote marker after it that kept them from reading it (2026-12-04 database audit, missing_country). The
+  // place alone is read with the same rules; a city alone ("Boston - Remote") still gives a remote job no country.
+  const placeOnly = stripRemoteSuffix(locationText)
+  const placeOnlyCountry = placeOnly && placeOnly !== locationText.trim() ? processLocation({ ...input, locationText: placeOnly }).countryCode : null
   const countryCode = (onsite: boolean): string | null =>
     statedCountry ??
     textCountry ??
+    placeOnlyCountry ??
     (onsite || !remoteNoPlace ? sourceCountry : null) ??
     (onsite ? (byCity && byCurrency && byCity !== byCurrency ? null : byCity ?? byCurrency) : null)
 
@@ -1364,6 +1370,16 @@ export function processLocation(input: ScrapedJobInput) {
     // (2026-11-19 audit). An unknown job's JobPosting still gets its jobLocation (lib/seo/jobJsonLd.ts).
     remoteMode: effectiveRemote ? 'remote' : null,
   }
+}
+
+/** The location text without a trailing remote marker ("/ Remote", "; Remote", " remote", " or Remote", " preferred"). */
+function stripRemoteSuffix(text: string): string {
+  let t = text.trim()
+  for (let prev = ''; prev !== t; ) {
+    prev = t
+    t = t.replace(/\s*(?:[;,/|]|\bor\b)?\s*\b(?:remote|preferred)\b\s*$/i, '').trim()
+  }
+  return t
 }
 
 const CURRENCY_COUNTRY: Record<string, string> = { USD: 'US', CAD: 'CA', GBP: 'GB', AUD: 'AU', CHF: 'CH' }
