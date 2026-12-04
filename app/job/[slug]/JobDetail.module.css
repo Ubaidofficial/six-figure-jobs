@@ -137,23 +137,32 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 20px;
   margin: 20px 0 0;
   padding: 0;
   list-style: none;
 }
 
+/* Plain facts (icon + text), not pills: a bordered pill here looked like the listing pages' filter links
+   (components/listing/Listing.module.css .chip), and Clarity recorded dead and rage clicks on a job page.
+   Only the city and country inside the location are links, and they are underlined. */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: var(--color-bg-1);
-  box-shadow: 0 0 0 1px var(--color-border);
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-text-0);
+}
+
+.chip a {
+  text-decoration: underline;
+  text-decoration-color: var(--color-text-1);
+  text-underline-offset: 4px;
+}
+
+.chip a:hover {
+  text-decoration-color: currentColor;
 }
 
 .chip svg {
@@ -509,11 +518,10 @@
 
   .chips {
     margin-top: 14px;
-    gap: 6px;
+    gap: 6px 16px;
   }
 
   .chip {
-    padding: 6px 12px;
     font-size: 0.8125rem;
   }
 
