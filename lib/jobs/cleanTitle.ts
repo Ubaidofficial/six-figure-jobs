@@ -70,6 +70,20 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   }
   t = segs.join('')
 
+  // 2c. Pay at the end of a part, after a space: "BMW Master Technician Mechanic $50-$65 an hr - Relocation assistance in
+  // Laurel" (2026-12-04 quality snapshot, odd_title). The same rule as step 3, for every part but the last (step 3 takes
+  // that one): never after "bonus", and the part must still read as words.
+  const partTail = new RegExp(String.raw`\s+(${PAY})\s*$`, 'i')
+  const parts2 = t.split(/(\s+[-–|]\s+)/)
+  for (let i = 0; i < parts2.length - 1; i += 2) {
+    const pm = partTail.exec(parts2[i])
+    if (!pm || !isPay(pm[1])) continue
+    const rest = parts2[i].slice(0, pm.index)
+    if (/\bbonus\s*$/i.test(rest) || !/[A-Za-z]{2,}/.test(rest)) continue
+    parts2[i] = rest
+  }
+  t = parts2.join('')
+
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
   const m = tail.exec(t)

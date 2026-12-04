@@ -40,6 +40,10 @@ describe('cleanJobTitle', () => {
     // Live, 2026-12-01 dry run: a range written across " - " is one part.
     ['Lead Software Engineer - Java - Investment Bank - London - £100K - £130K - On-site 5 days a week', null, 'Lead Software Engineer - Java - Investment Bank - London - On-site 5 days a week'],
     ['Senior Data Engineer, Payments - $110,000 - $130,000 A Year - Remote', null, 'Senior Data Engineer, Payments - Remote'],
+    // Live, 2026-12-04 quality snapshot (odd_title, freehire): pay at the end of a part, not of the whole title.
+    ['Laurel City BMW Master Technician Mechanic $50-$65 an hr - Relocation assistance in Laurel', null, 'Laurel City BMW Master Technician Mechanic - Relocation assistance in Laurel'],
+    ['Madison City BMW Master Technician Mechanic $50-$65 an hr - Relocation assistance in Madison', null, 'Madison City BMW Master Technician Mechanic - Relocation assistance in Madison'],
+    ['Staff Engineer $200k-$250k | Remote', null, 'Staff Engineer | Remote'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -64,6 +68,13 @@ describe('cleanJobTitle', () => {
     'Full time Hospice On Call After Hours RN with $15,000 New Hire Bonus + PENSION',
     // A requisition number in the middle is not pay.
     'Data Engineer - 2025652 - Remote',
+    // Live, 2026-12-04: a project size, not pay.
+    'Superintendent ($30M+ Ground Up Projects)',
+    // Pay with OTE or after a bonus at the end of a part is left alone, as at the end of the title.
+    'Account Executive $150K OTE - Remote',
+    'Registered Nurse Sign-On Bonus $10,000 - Night Shift',
+    // A number that is not pay at the end of a part.
+    'Director, 100K Club - Partnerships',
     // Live, 2026-12-01 dry run: half of this range was removed ("Remote (US) - $320K + Equity").
     'Staff Backend Engineer | Data & AI Marketing Platform | Remote (US) | $180K - $320K + Equity',
   ])('leaves "%s" alone', (title) => {
