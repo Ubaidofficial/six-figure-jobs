@@ -13,7 +13,7 @@ import { getMinimumSalaryRejection } from '../jobs/salaryPublicationGate'
 import { addBoardIngestResult, type ScraperStats } from './scraperStats'
 import { freehireCountryCodes, freehireStructuredLocationText } from './freehireStructured'
 import { findDirectLink, type DirectLinkDeps } from './freehireDirectLink'
-import { isJobBoardApplyUrl } from '../jobs/applyUrl'
+import { isAggregatorApplyUrl, isJobBoardApplyUrl } from '../jobs/applyUrl'
 import {
   companiesToLookUp,
   freehireCompanyKey,
@@ -641,9 +641,18 @@ export function directLinkDeps(): DirectLinkDeps {
 }
 
 /**
+ * A link that does not reach the employer: a job board (kept when no employer link is found) or one of our aggregator
+ * hosts (dropped by the ingest, which then does not list the job; 2,198 live freehire jobs had only such a link on
+ * 2026-12-04, dice.com 1,744 of them).
+ */
+function needsDirectLink(url: string): boolean {
+  return isJobBoardApplyUrl(url) || isAggregatorApplyUrl(url, 'board:freehire')
+}
+
+/**
  * Fill in `url` on the jobs that would be published and lack it, from /data/jobs/{slug}; where that link goes to a job
- * board (a job's own `url` too, e.g. an Adzuna posting), look for the employer's own link (findDirectLink) and use it,
- * keeping the board link when there is none. `known` holds the links settled this run (a job can come up in more than
+ * board or an aggregator (needsDirectLink; a job's own `url` too, e.g. an Adzuna or Dice posting), look for the
+ * employer's own link (findDirectLink) and use it, keeping the original link when there is none. `known` holds the links settled this run (a job can come up in more than
  * one market). Returns how many jobs were looked up and how many board links were replaced.
  */
 export async function fillOriginalLinks(
@@ -651,7 +660,7 @@ export async function fillOriginalLinks(
   known: Map<string, string | null>,
   deps: DirectLinkDeps = directLinkDeps(),
 ): Promise<{ read: number; direct: number }> {
-  const todo = jobs.filter((j) => j.public_slug && (!j.url || isJobBoardApplyUrl(j.url)) && freehireListing(j))
+  const todo = jobs.filter((j) => j.public_slug && (!j.url || needsDirectLink(j.url)) && freehireListing(j))
   const fresh = todo.filter((j) => !known.has(j.public_slug!))
   let i = 0
   let direct = 0
@@ -666,7 +675,7 @@ export async function fillOriginalLinks(
         url = typeof data?.url === 'string' && data.url ? data.url : null
         sourceUrl = data?.source_url
       }
-      if (url && isJobBoardApplyUrl(url)) {
+      if (url && needsDirectLink(url)) {
         const found = await findDirectLink(slug, url, sourceUrl, deps)
         if (found) {
           url = found.url

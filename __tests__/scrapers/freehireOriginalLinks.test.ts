@@ -92,3 +92,22 @@ describe('job-board links on freehire jobs', () => {
     expect(r.markets[0].directLinks).toBe(1)
   })
 })
+
+describe('aggregator links on freehire jobs', () => {
+  beforeEach(() => get.mockReset())
+
+  // 1,744 live freehire jobs had only a dice.com link on 2026-12-04; the ingest drops such a link, so the page had no
+  // apply button. The employer's own link is looked up for them as for job-board links.
+  it('looks up the employer link behind a Dice link', async () => {
+    const jobs = [rec(1, { url: 'https://www.dice.com/job-detail/abc' })]
+    get.mockImplementation(async (url: string) => {
+      if (url.endsWith('/jobs/slug-1/copies')) return { data: { data: [{ public_slug: 'copy-1' }] } }
+      if (url.endsWith('/data/jobs/copy-1')) return { data: { data: { url: 'https://jobs.lever.co/acme/1' } } }
+      if (url.includes('/data/jobs/')) return { data: { data: {} } }
+      if (url.includes('/copies')) return { data: { data: [] } }
+      return search(jobs)
+    })
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.inputs[0]?.applyUrl).toBe('https://jobs.lever.co/acme/1')
+  })
+})
