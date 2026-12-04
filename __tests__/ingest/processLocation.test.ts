@@ -173,5 +173,25 @@ describe('processLocation: places found by the missing_country check', () => {
   ] as const)('a remote job at "%s" (%s) gets %s', (text, currency, cc) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBe(cc)
   })
+
+  // Live, 2026-12-04 database audit (missing_country, run 47376257429): a place the rules read, with a remote marker after it.
+  it.each([
+    ['Boston, MA / Remote', 'US'],
+    ['Santa Monica, CA/Remote', 'US'],
+    ['Long Beach, CA; Remote', 'US'],
+    ['Boise, ID remote', 'US'],
+    ['Atlanta, GA preferred, Remote', 'US'],
+    ['San Jose, California or Remote', 'US'],
+  ])('reads "%s" (USD, remote) as %s', (text, cc) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBe(cc)
+  })
+
+  it('reads "Berlin/Remote" like "Berlin, Remote" (a known city, Germany, as today)', () => {
+    expect(processLocation(job({ locationText: 'Berlin/Remote', salaryCurrency: 'EUR', workplaceType: 'remote' })).countryCode).toBe('DE')
+  })
+
+  it.each(['Boston - Remote', 'NYC or Remote'])('a remote job at "%s" (a city alone) still gets no country', (text) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBeNull()
+  })
 })
 
