@@ -88,15 +88,25 @@ async function countAll(db: Pick<PrismaClient, '$queryRawUnsafe'>): Promise<Life
   }
 }
 
+/**
+ * How long the write transaction may run. Prisma closes an interactive transaction after 5 s by default, and REFRESH_LIVE
+ * updates every live tracked job (tens of thousands of rows): the daily run failed with "Transaction already closed" on
+ * 2026-11-29, 12-03 and 12-04.
+ */
+export const LIFECYCLE_TRANSACTION_TIMEOUT_MS = 10 * 60_000
+
 /** What a run would do (counts taken before any write). With apply, does it, in one transaction. */
 export async function observeJobLifecycle(db: LifecycleDb, opts: { apply: boolean }): Promise<LifecycleCounts> {
   const counts = await countAll(db)
   if (!opts.apply) return counts
-  await db.$transaction(async (tx) => {
-    // Order matters: track new jobs first, so they are refreshed (and their pay compared) like the rest from the next run on.
-    await tx.$executeRawUnsafe(INSERT_NEW)
-    await tx.$executeRawUnsafe(REFRESH_LIVE)
-    await tx.$executeRawUnsafe(MARK_EXPIRED)
-  })
+  await db.$transaction(
+    async (tx) => {
+      // Order matters: track new jobs first, so they are refreshed (and their pay compared) like the rest from the next run on.
+      await tx.$executeRawUnsafe(INSERT_NEW)
+      await tx.$executeRawUnsafe(REFRESH_LIVE)
+      await tx.$executeRawUnsafe(MARK_EXPIRED)
+    },
+    { timeout: LIFECYCLE_TRANSACTION_TIMEOUT_MS },
+  )
   return counts
 }
