@@ -113,38 +113,51 @@ export async function collectSalaryLocationEntries(): Promise<SitemapEntry[]> {
   for (const countryCode of SALARY_LOCATION_COUNTRY_CODES) {
     const countrySlug = countryCodeToSlug(countryCode)
     if (!countrySlug) continue
-    // The page's filter without its role (applied per role below): the location and the local pay floor.
-    const groups = await prisma.job.groupBy({
-      by: ['roleSlug', 'citySlug'],
-      where: buildWhere({ ...locationGuideQuery('', countryCode, null, 100_000), roleSlugs: undefined, page: 1, pageSize: 1 }),
-      _count: { _all: true },
-      _max: { createdAt: true },
-    })
-    for (const role of getAllCanonicalSlugs()) {
-      const country = { count: 0, latest: null as Date | null }
-      const cities = new Map<string, { count: number; latest: Date | null }>()
-      for (const g of groups) {
-        if (!g.roleSlug || !g.roleSlug.includes(role)) continue
-        const at = g._max.createdAt
-        const add = (t: { count: number; latest: Date | null }) => {
-          t.count += g._count._all
-          if (at && (!t.latest || at > t.latest)) t.latest = at
-        }
-        add(country)
-        // The page accepts only these city slugs (normalizeLocationSegments); never list an ATS id as a city.
-        if (g.citySlug && /^[a-z0-9-]{2,80}$/.test(g.citySlug) && !looksLikeIdName(g.citySlug)) {
-          const city = cities.get(g.citySlug) ?? { count: 0, latest: null }
-          add(city)
-          cities.set(g.citySlug, city)
-        }
+    for (const e of await salaryLocationPagesForCountry(countryCode, countrySlug)) {
+      const role = e.path.split('/')[2]
+      if (isPhaseIndexable({ roleSlug: role, countryCode, pathname: e.path, pageType: 'salary-location' })) entries.push(e)
+    }
+  }
+  return entries
+}
+
+/**
+ * Every /salary/<role>/<countrySlug>[/<city>] page of one country that clears its listing gate, released or not (the
+ * caller applies the release rules; scripts/auditSalaryLocationPages.ts counts them all). A city page is listed only
+ * with its country page, which always has at least as many listings.
+ */
+export async function salaryLocationPagesForCountry(countryCode: string, countrySlug: string): Promise<SitemapEntry[]> {
+  const entries: SitemapEntry[] = []
+  // The page's filter without its role (applied per role below): the location and the local pay floor.
+  const groups = await prisma.job.groupBy({
+    by: ['roleSlug', 'citySlug'],
+    where: buildWhere({ ...locationGuideQuery('', countryCode, null, 100_000), roleSlugs: undefined, page: 1, pageSize: 1 }),
+    _count: { _all: true },
+    _max: { createdAt: true },
+  })
+  for (const role of getAllCanonicalSlugs()) {
+    const country = { count: 0, latest: null as Date | null }
+    const cities = new Map<string, { count: number; latest: Date | null }>()
+    for (const g of groups) {
+      if (!g.roleSlug || !g.roleSlug.includes(role)) continue
+      const at = g._max.createdAt
+      const add = (t: { count: number; latest: Date | null }) => {
+        t.count += g._count._all
+        if (at && (!t.latest || at > t.latest)) t.latest = at
       }
-      const path = `/salary/${role}/${countrySlug}`
-      if (!isSalaryRoleLocationPageIndexable(country.count)) continue
-      if (!isPhaseIndexable({ roleSlug: role, countryCode, pathname: path, pageType: 'salary-location' })) continue
-      entries.push({ path, lastmod: country.latest })
-      for (const [citySlug, city] of [...cities.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-        if (isSalaryRoleLocationPageIndexable(city.count)) entries.push({ path: `${path}/${citySlug}`, lastmod: city.latest })
+      add(country)
+      // The page accepts only these city slugs (normalizeLocationSegments); never list an ATS id as a city.
+      if (g.citySlug && /^[a-z0-9-]{2,80}$/.test(g.citySlug) && !looksLikeIdName(g.citySlug)) {
+        const city = cities.get(g.citySlug) ?? { count: 0, latest: null }
+        add(city)
+        cities.set(g.citySlug, city)
       }
+    }
+    if (!isSalaryRoleLocationPageIndexable(country.count)) continue
+    const path = `/salary/${role}/${countrySlug}`
+    entries.push({ path, lastmod: country.latest })
+    for (const [citySlug, city] of [...cities.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (isSalaryRoleLocationPageIndexable(city.count)) entries.push({ path: `${path}/${citySlug}`, lastmod: city.latest })
     }
   }
   return entries
