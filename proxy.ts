@@ -4,6 +4,7 @@ import { checkJobAvailability } from './lib/jobs/jobAvailabilityCheck'
 import { guardJobPage } from './lib/security/scrapeGuard'
 import { canonicalHostFor, getSiteUrl } from './lib/seo/site'
 import { sessionAccount, verifySessionToken } from './lib/admin/session'
+import { recordAiCrawlerHit } from './lib/analytics/aiCrawlerHits'
 
 // Next.js 16 `proxy.ts` always runs in the Node.js runtime (no `runtime`
 // override allowed — that errors at build time). Node access is what lets us
@@ -12,10 +13,12 @@ import { sessionAccount, verifySessionToken } from './lib/admin/session'
 // removed job (410) and an unknown URL (404), which caused the "Not found
 // (404)" pile-up in Google Search Console.
 // `.xml` (sitemaps, RSS) goes through the proxy so the old domain's sitemaps 301 to the new host like its pages; other
-// static files (images, `.txt` key files, `.json`) do not.
+// static files (images, `.txt` key files, `.json`) do not, except /llms.txt, so that AI crawlers' reads of it are counted
+// (lib/analytics/aiCrawlerHits.ts). robots.txt stays out: through the proxy, the old domain's robots.txt would 301 too.
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|json)).*)',
+    '/llms.txt',
   ],
 }
 
@@ -171,6 +174,13 @@ export async function proxy(request: NextRequest) {
   if (scrapeBlock) return new NextResponse(scrapeBlock.body, { status: scrapeBlock.status, headers: scrapeBlock.headers })
 
   const goneResponse = await handleJobDetailStatus(request)
+  // Count page loads by AI crawlers (ChatGPT-User, OAI-SearchBot, PerplexityBot ...); nothing for anyone else.
+  recordAiCrawlerHit({
+    userAgent: request.headers.get('user-agent'),
+    method: request.method,
+    pathname: request.nextUrl.pathname,
+    gone: goneResponse !== null,
+  })
   if (goneResponse) return goneResponse
 
   const normalizedRoleQueryRedirect = normalizeLegacyRoleQuery(request)
