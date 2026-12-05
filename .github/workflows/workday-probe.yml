@@ -1,0 +1,63 @@
+# Temporary: measures which Workday requests answer 429 from a GitHub runner. Lives only on claude/workday-probe; never merged.
+name: workday probe (temporary)
+on:
+  push:
+    branches: [claude/workday-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Probe Workday careers pages and job API
+        shell: bash
+        run: |
+          echo "runner IP: $(curl -s https://api.ipify.org)"
+          OURS='SixFigureJobs/1.0 (+job-board-scraper)'
+          BROWSER='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          URLS="
+            https://broadcom.wd1.myworkdayjobs.com/External_Career
+            https://ringcentral.wd1.myworkdayjobs.com/RingCentral_Careers
+            https://heinz.wd1.myworkdayjobs.com/KraftHeinz_Careers
+            https://boeing.wd1.myworkdayjobs.com/TAP2
+            https://zendesk.wd1.myworkdayjobs.com/zendesk
+            https://sailpoint.wd1.myworkdayjobs.com/SailPoint
+            https://verily.wd1.myworkdayjobs.com/Verily_Careers
+            https://prologis.wd5.myworkdayjobs.com/Prologis_External_Careers
+            https://chamberlain.wd1.myworkdayjobs.com/Chamberlain_Group
+            https://sec.wd3.myworkdayjobs.com/Samsung_Careers
+            https://ibotta.wd1.myworkdayjobs.com/Ibotta
+            https://transunion.wd5.myworkdayjobs.com/TransUnion
+            https://pfizer.wd1.myworkdayjobs.com/PfizerCareers
+            https://tempus.wd5.myworkdayjobs.com/Tempus_Careers
+            https://blackrock.wd1.myworkdayjobs.com/BlackRock_Professional
+            https://3m.wd1.myworkdayjobs.com/search
+          "
+          SAMPLE=""
+          for pass in 1 2; do
+            echo "=== pass $pass $(date -u +%H:%M:%S) ==="
+            printf '%-60s %-9s %-9s %-9s %-9s %s\n' board page-ours page-brw api-ours api-brw total
+            for url in $URLS; do
+              host=$(echo "$url" | cut -d/ -f3); tenant=${host%%.*}; site=$(echo "$url" | cut -d/ -f4)
+              api="https://$host/wday/cxs/$tenant/$site/jobs"
+              body='{"appliedFacets":{},"limit":1,"offset":0,"searchText":""}'
+              p1=$(curl -s -o /dev/null -w '%{http_code}' -A "$OURS" --max-time 20 "$url"); sleep 1
+              p2=$(curl -s -o /dev/null -w '%{http_code}' -A "$BROWSER" --max-time 20 "$url"); sleep 1
+              a1=$(curl -s -o /tmp/a1.json -w '%{http_code}' -A "$OURS" -H 'Content-Type: application/json' -H 'Accept: application/json' --max-time 20 -X POST -d "$body" "$api"); sleep 1
+              a2=$(curl -s -o /tmp/a2.json -w '%{http_code}' -A "$BROWSER" -H 'Content-Type: application/json' -H 'Accept: application/json' --max-time 20 -X POST -d "$body" "$api"); sleep 1
+              total=$(jq -r '.total // "-"' /tmp/a1.json 2>/dev/null || echo "-")
+              printf '%-60s %-9s %-9s %-9s %-9s %s\n' "$url" "$p1" "$p2" "$a1" "$a2" "$total"
+              [ -z "$SAMPLE" ] && [ "$p1" = 429 ] && SAMPLE="page $url"
+              [ -z "$SAMPLE" ] && [ "$a1" = 429 ] && SAMPLE="api $api"
+            done
+            [ $pass = 1 ] && sleep 60
+          done
+          if [ -n "$SAMPLE" ]; then
+            set -- $SAMPLE
+            echo "=== headers and body start of one 429 ($1 $2) ==="
+            if [ "$1" = page ]; then curl -s -D - -A "$OURS" --max-time 20 "$2" | head -c 3000
+            else curl -s -D - -A "$OURS" -H 'Content-Type: application/json' -X POST -d '{"appliedFacets":{},"limit":1,"offset":0,"searchText":""}' --max-time 20 "$2" | head -c 3000; fi
+          else
+            echo "no 429 seen"
+          fi
