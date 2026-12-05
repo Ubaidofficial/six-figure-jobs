@@ -103,6 +103,23 @@ describe('Workday careers page', () => {
     expect(calls.filter((c) => c === 'page')).toHaveLength(0)
   })
 
+  it('reads the page when the host has a hyphen, which may stand for an underscore in the tenant', async () => {
+    // Magnite: osv-rubicon.wd5.myworkdayjobs.com serves the tenant osv_rubicon; its stored jobs are "osv_rubicon:<req>".
+    const calls = workday(
+      [
+        { tenant: 'osv_rubicon', site: 'MagniteCareers', jobs: 1 },
+        { tenant: 'osv-rubicon', site: 'MagniteCareers', jobs: 1 },
+      ],
+      { tenant: 'osv_rubicon', site: 'MagniteCareers' },
+    )
+
+    const result = await scrapeWorkdayResult('https://osv-rubicon.wd5.myworkdayjobs.com/MagniteCareers')
+
+    expect(result.success && result.jobs.map((j) => j.externalId)).toEqual(['osv_rubicon:R0'])
+    expect(calls.filter((c) => c === 'page')).toHaveLength(1)
+    expect(calls).not.toContain('list osv-rubicon/MagniteCareers')
+  })
+
   it('still reads the page for a URL that names no site', async () => {
     const calls = workday([{ tenant: 'acme', site: 'External', jobs: 1 }], { tenant: 'acme', site: 'External' })
 

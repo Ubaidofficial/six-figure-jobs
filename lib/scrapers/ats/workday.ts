@@ -488,8 +488,12 @@ function isRejectedBoard(error: unknown): boolean {
  */
 async function scrapeWorkdayBoard(atsUrl: string): Promise<{ context: WorkdayContext; jobs: AtsJob[] }> {
   const fromUrl = extractContextFromUrl(atsUrl)
-  const guessed = Boolean(fromUrl) && !atsUrl.includes('/wday/cxs/')
-  let context = fromUrl ?? (await resolveContext(atsUrl))
+  const isApiUrl = atsUrl.includes('/wday/cxs/')
+  // A host name cannot hold "_", so a tenant such as osv_rubicon is served at osv-rubicon.wd5.myworkdayjobs.com (Magnite,
+  // the one board out of 217 whose stored job ids name another tenant than its URL's host, database audit 2026-12-05): with
+  // a hyphen the tenant is not known from the URL, and a wrong one would give the board's jobs new ids.
+  const guessed = Boolean(fromUrl) && !isApiUrl && !fromUrl!.tenant.includes('-')
+  let context = fromUrl && (isApiUrl || guessed) ? fromUrl : await resolveContext(atsUrl)
 
   // The careers page's tenant and site, when they differ from the ones tried; null when they are the same.
   const otherContextFromPage = async (): Promise<WorkdayContext | null> => {
