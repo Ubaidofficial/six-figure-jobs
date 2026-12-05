@@ -18,7 +18,7 @@ import { isSalaryRoleLocationPageIndexable } from '../../../../lib/seo/indexabil
 import { isPhaseIndexable } from '../../../../lib/seo/indexingPhase'
 import { isCuratedCity } from '../../../../lib/seo/salaryLocationBatches'
 import { inferCurrencyFromCountryCode } from '../../../../lib/normalizers/salary'
-import { countryName } from '../../../../lib/location/country'
+import { countryName, normalizeCountryCode } from '../../../../lib/location/country'
 import { loadLocationSalaryGuide, locationGuideQuery, type LocationSalaryGuide } from '../../../../lib/salary/locationGuide'
 import { buildLocationAnswer, buildLocationFaq, buildLocationMetaDescription, withArticle } from '../../../../lib/salary/locationGuideContent'
 import { formatGuideDate, formatPay, levelLabel } from '../../../../lib/salary/roleGuideContent'
@@ -97,9 +97,10 @@ function normalizeLocationSegments(loc: string[]): {
     .toLowerCase()
   if (!rawCountry) return null
 
+  // A two-letter segment must be a real ISO code: "zz" used to render a noindex "Salary in ZZ" page with 200, not a 404.
   const countryCode =
     rawCountry.length === 2
-      ? rawCountry.toUpperCase()
+      ? normalizeCountryCode(rawCountry)
       : countrySlugToCode(rawCountry)
   if (!countryCode) return null
 
