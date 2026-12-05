@@ -82,6 +82,15 @@ export function getReleasedSalaryLocationBatch(now: number = Date.now()): number
   return Math.max(manual, scheduled)
 }
 
+// "other" is the catch-all role: its page matched every role slug containing "other" and read "Other Salary in Spain"
+// (live and `index` on 2026-12-05 after #315). Never a salary page of its own (as in lib/roles/topRolePages.ts).
+const CATCH_ALL_ROLES = new Set(['other'])
+
+/** False for the catch-all role, which has no salary page by country or city. */
+export function isSalaryLocationRole(roleSlug: string): boolean {
+  return !CATCH_ALL_ROLES.has(String(roleSlug || '').toLowerCase().trim())
+}
+
 const CURATED_CITIES = new Set(CITY_TARGETS.map((c) => `${c.countryCode}:${c.slug}`))
 
 /** True for a city in the curated list (CITY_TARGETS) of that country. */

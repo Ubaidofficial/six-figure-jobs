@@ -14,7 +14,7 @@
 //
 // Env var: `INDEXING_PHASE` (default 1). Set to 2 or 3 to expand.
 
-import { isSalaryLocationReleased } from './salaryLocationBatches'
+import { isSalaryLocationReleased, isSalaryLocationRole } from './salaryLocationBatches'
 
 export type IndexingPhase = 1 | 2 | 3
 
@@ -192,7 +192,13 @@ export function isPhaseIndexable(ctx: IndexabilityContext): boolean {
   }
 
   // Salary pages for any role in a country (or its cities) whose batch is released.
-  if (ctx.pageType === 'salary-location' && roleSlug && countryCode && isSalaryLocationReleased(countryCode, ctx.citySlug ?? null)) {
+  if (
+    ctx.pageType === 'salary-location' &&
+    roleSlug &&
+    isSalaryLocationRole(roleSlug) &&
+    countryCode &&
+    isSalaryLocationReleased(countryCode, ctx.citySlug ?? null)
+  ) {
     return true
   }
 

@@ -23,7 +23,7 @@ import { locationGuideQuery } from '../salary/locationGuide'
 import { countryCodeToSlug } from './countrySlug'
 import { isCityPageIndexable, isRemoteRolePageIndexable, isSalaryRoleLocationPageIndexable } from './indexabilityGates'
 import { PHASE_1_ROLE_SLUGS, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
-import { SALARY_LOCATION_BATCHES, getReleasedSalaryLocationBatch, isCuratedCity } from './salaryLocationBatches'
+import { SALARY_LOCATION_BATCHES, getReleasedSalaryLocationBatch, isCuratedCity, isSalaryLocationRole } from './salaryLocationBatches'
 import { memoAsync } from '../cache/memo'
 import { CITY_TARGETS, LEVEL_TARGETS, SKILL_TARGETS } from './pseoTargets'
 import {
@@ -146,6 +146,7 @@ export async function salaryLocationPagesForCountry(countryCode: string, country
     _max: { createdAt: true },
   })
   for (const role of getAllCanonicalSlugs()) {
+    if (!isSalaryLocationRole(role)) continue
     const country = { count: 0, latest: null as Date | null }
     const cities = new Map<string, { count: number; latest: Date | null }>()
     for (const g of groups) {

@@ -207,6 +207,7 @@ describe('salary pages by country and city, by released batch', () => {
         { roleSlug: 'chief-vibes-officer', citySlug: 'madrid', count: 50 },
         { roleSlug: 'data-engineer', citySlug: '9c26369c-d400-4eb7-a9b3-ab8f6469f9e8', count: 5 },
         { roleSlug: 'data-engineer', citySlug: 'madrid-area', count: 5 },
+        { roleSlug: 'other', citySlug: 'madrid', count: 9 },
       ],
     })
     const p = await batchPaths(1)
@@ -214,6 +215,7 @@ describe('salary pages by country and city, by released batch', () => {
     expect(p.some((x) => x.includes('chief-vibes-officer'))).toBe(false)
     expect(p).toContain('/salary/data-engineer/spain')
     expect(p.some((x) => x.includes('9c26369c') || x.includes('madrid-area'))).toBe(false)
+    expect(p.some((x) => x.startsWith('/salary/other/'))).toBe(false) // the catch-all role
   })
 
   it('serves a later batch only once it is released, and each batch only its own pages', async () => {

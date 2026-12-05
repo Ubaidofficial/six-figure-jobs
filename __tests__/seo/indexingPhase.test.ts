@@ -109,6 +109,7 @@ describe('isPhaseIndexable', () => {
     expect(salary('ES', 'seo-manager', 'madrid-area')).toBe(false) // only curated cities
     expect(salary('FR', 'seo-manager')).toBe(false) // batch 2, not released
     expect(salary('ES', null)).toBe(false)
+    expect(salary('ES', 'other')).toBe(false) // the catch-all role (was live as "Other Salary in Spain")
     // Already indexable before the batches: Phase 1 role x Phase 1 country.
     expect(salary('US', 'software-engineer')).toBe(true)
     // Other page types in Spain stay closed.
