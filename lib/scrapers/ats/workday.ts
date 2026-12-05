@@ -10,6 +10,13 @@ const PAGE_SIZE = 20
 // Two job pages at a time: with four (and several tenants at once) every Workday board answered 429 from the daily
 // sync on 2026-11-10.
 const DETAIL_CONCURRENCY = 2
+// Job pages refused with 429 after their 3 tries (0.5 and 1 s apart) are asked again once the board's other pages are read,
+// after a pause, one at a time. In the 2026-12-05 scrape 901 job pages got a 429, 746 of them went through on a quick retry
+// and 155 (on 43 boards, up to 28 on one) were lost: their jobs were neither refreshed nor added. The second pass stops
+// at the first page still refused, and ends 60 s into the board, well inside the scrape's 90 s per board
+// (DEFAULT_ATS_TIMEOUT_MS in scripts/dailyScrapeV2.ts), past which the whole board would be lost.
+const RATE_LIMITED_PAUSE_MS = 5000
+const RATE_LIMITED_PASS_UNTIL_MS = 60_000
 
 type WorkdayContext = {
   origin: string
@@ -487,6 +494,7 @@ function isRejectedBoard(error: unknown): boolean {
  * such as "search" in 3m.wd1.myworkdayjobs.com/search), and its tenant and site are then used, as before.
  */
 async function scrapeWorkdayBoard(atsUrl: string): Promise<{ context: WorkdayContext; jobs: AtsJob[] }> {
+  const startedAt = Date.now()
   const fromUrl = extractContextFromUrl(atsUrl)
   const isApiUrl = atsUrl.includes('/wday/cxs/')
   // A host name cannot hold "_", so a tenant such as osv_rubicon is served at osv-rubicon.wd5.myworkdayjobs.com (Magnite,
@@ -518,7 +526,7 @@ async function scrapeWorkdayBoard(atsUrl: string): Promise<{ context: WorkdayCon
     summaries = await listJobs(buildApiBase(context))
   }
 
-  return { context, jobs: await fetchDetails(context, summaries) }
+  return { context, jobs: await fetchDetails(context, summaries, startedAt) }
 }
 
 /** The one job a job link names, when its board's list cannot be read; otherwise the list's error. */
@@ -551,29 +559,51 @@ async function scrapeSingleJob(atsUrl: string, context: WorkdayContext, error: u
   ]
 }
 
-async function fetchDetails(context: WorkdayContext, summaries: WorkdayListingJob[]): Promise<AtsJob[]> {
+async function fetchDetails(context: WorkdayContext, summaries: WorkdayListingJob[], boardStartedAt: number): Promise<AtsJob[]> {
   const apiBase = buildApiBase(context)
-  const failedDetails: string[] = []
-  const details = await mapLimit(
-    summaries.filter(
-      (job): job is WorkdayListingJob & { externalPath: string } =>
-        typeof job.externalPath === 'string' && job.externalPath.startsWith('/'),
-    ),
-    DETAIL_CONCURRENCY,
-    async (job) => {
-      // One job's page failing (taken down between the list and this request: HTTP 404, or a timeout) skips that job.
-      // It used to fail the whole board: Intel's 2026-11-11 sync lost 135 s of work to one 404.
-      try {
-        const detail = await fetchJsonWithRetry<WorkdayDetailResponse>(`${apiBase}${job.externalPath}`, { method: 'GET' })
-        return { summary: job, detail: detail.jobPostingInfo ?? null }
-      } catch (error) {
-        failedDetails.push(`${job.externalPath}: ${error instanceof Error ? error.message : String(error)}`)
-        return null
-      }
-    },
+  const failedDetails = new Map<number, string>()
+  const rateLimited: number[] = []
+  const jobs = summaries.filter(
+    (job): job is WorkdayListingJob & { externalPath: string } =>
+      typeof job.externalPath === 'string' && job.externalPath.startsWith('/'),
   )
-  if (failedDetails.length) {
-    console.warn(`[Workday] ${context.tenant}: skipped ${failedDetails.length} job page(s) that failed, e.g. ${failedDetails[0]}`)
+  const fetchDetail = async (job: (typeof jobs)[number]) => {
+    const detail = await fetchJsonWithRetry<WorkdayDetailResponse>(`${apiBase}${job.externalPath}`, { method: 'GET' })
+    return { summary: job, detail: detail.jobPostingInfo ?? null }
+  }
+  const describe = (index: number, error: unknown) =>
+    `${jobs[index].externalPath}: ${error instanceof Error ? error.message : String(error)}`
+  const details = await mapLimit(jobs, DETAIL_CONCURRENCY, async (job, index) => {
+    // One job's page failing (taken down between the list and this request: HTTP 404, or a timeout) skips that job.
+    // It used to fail the whole board: Intel's 2026-11-11 sync lost 135 s of work to one 404.
+    try {
+      return await fetchDetail(job)
+    } catch (error) {
+      if ((error as { status?: number })?.status === 429) rateLimited.push(index)
+      failedDetails.set(index, describe(index, error))
+      return null
+    }
+  })
+
+  if (rateLimited.length && Date.now() + RATE_LIMITED_PAUSE_MS < boardStartedAt + RATE_LIMITED_PASS_UNTIL_MS) {
+    await new Promise((resolve) => setTimeout(resolve, RATE_LIMITED_PAUSE_MS))
+    let recovered = 0
+    for (const index of rateLimited.sort((a, b) => a - b)) {
+      if (Date.now() >= boardStartedAt + RATE_LIMITED_PASS_UNTIL_MS) break
+      try {
+        details[index] = await fetchDetail(jobs[index])
+        failedDetails.delete(index)
+        recovered++
+      } catch (error) {
+        failedDetails.set(index, describe(index, error))
+        if ((error as { status?: number })?.status === 429) break
+      }
+    }
+    console.warn(`[Workday] ${context.tenant}: ${recovered} of ${rateLimited.length} job page(s) refused with 429 read after a pause`)
+  }
+  if (failedDetails.size) {
+    const [first] = failedDetails.values()
+    console.warn(`[Workday] ${context.tenant}: skipped ${failedDetails.size} job page(s) that failed, e.g. ${first}`)
   }
 
   return details
