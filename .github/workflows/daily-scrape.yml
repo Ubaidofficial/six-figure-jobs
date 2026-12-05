@@ -5,6 +5,11 @@ name: Scheduled Job Scraper (GitHub Runner)
 # topstartups.io step tried and then taken out again the same day: 175 of its 183 employer boards are already on
 # freehire, so scripts/addTopStartupsCompanies.ts stays for a manual run only. Google Indexing is drained only by freehire-sync.yml (its full run holds the
 # credentials and the 180-a-day cap), so this workflow no longer drains the queue or receives those credentials.
+# Time (2026-12-05): since the database moved to the VPS in Europe (2026-11-14), every job's queries cross the Atlantic
+# from GitHub's runner (about 0.35 s a job), and every scheduled run from 2026-11-23 was cancelled at the 120-minute limit
+# about 2,100 of 4,658 ATS companies in, so the steps after the scrape never ran. The scrape now runs 10 companies at a
+# time (was 5) and stops starting new ones after ATS_BUDGET_MINUTES; the rest are the first ones taken next run (oldest
+# scrape first). The steps after it take about 10 minutes.
 
 on:
   schedule:
@@ -31,7 +36,7 @@ on:
       ats_concurrency:
         description: "ATS scraper concurrency (1-12)"
         required: false
-        default: "5"
+        default: "10"
 
 concurrency:
   group: daily-scrape
@@ -43,7 +48,7 @@ env:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
 
     if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
 
@@ -91,7 +96,7 @@ jobs:
             DRY_RUN_RAW="false"
             MAX_PAGES_RAW="0"
             CONCURRENCY_RAW="4"
-            ATS_CONCURRENCY_RAW="5"
+            ATS_CONCURRENCY_RAW="10"
           fi
 
           SOURCE_RAW="$(echo "${SOURCE_RAW:-all}" | tr '[:upper:]' '[:lower:]' | xargs)"
@@ -120,7 +125,7 @@ jobs:
           CONCURRENCY="${CONCURRENCY:-4}"
 
           ATS_CONCURRENCY="$(echo "${ATS_CONCURRENCY_RAW:-5}" | tr -cd '0-9')"
-          ATS_CONCURRENCY="${ATS_CONCURRENCY:-5}"
+          ATS_CONCURRENCY="${ATS_CONCURRENCY:-10}"
 
           MODE_HAS_BOARDS="false"
           if [ "$MODE" = "all" ] || [ "$MODE" = "boards" ]; then
@@ -148,6 +153,12 @@ jobs:
 
       - name: Run scrape (boards/ats)
         shell: bash
+        env:
+          # Stop starting ATS companies 90 minutes into the ATS phase, so the job (150 minutes) has time for the companies
+          # still running and the steps after this one.
+          ATS_BUDGET_MINUTES: "90"
+          # One database connection per company scraped at once (up to 12), and a few for the rest (Prisma's default here is 5).
+          PRISMA_CONNECTION_LIMIT: "14"
         run: |
           set -euo pipefail
 
