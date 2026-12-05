@@ -9,7 +9,8 @@
 const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 // "to $120k" and "from $150k" are pay too (the 2026-11-24 dry run left "Audit Senior ... - Public - to").
 // Hourly pay is pay too: "Up to $120/hr", "$85-$95 an hour" (2026-11-29 quality snapshot, odd_title).
-const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
+// "Starting $275,000", "Starting at $120K" (2026-12-05 quality snapshot, odd_title).
+const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
 const HAS_PAY_MARK = /[$£€]|\d\s?[kKmM]\b/
@@ -83,6 +84,14 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
     parts2[i] = rest
   }
   t = parts2.join('')
+
+  // 2d. Pay as the last part with a place in brackets after it: "General Dentist - Starting $275,000 (Santa Maria)" ->
+  // "General Dentist (Santa Maria)" (2026-12-05 quality snapshot). Only a bracket of words that is not about pay.
+  const placeAfterPay = new RegExp(String.raw`\s+[-–|]\s+(${PAY})\s*(\([A-Za-z][A-Za-z .'-]*\))\s*$`, 'i')
+  const pp = placeAfterPay.exec(t)
+  if (pp && isPay(pp[1]) && !/\b(?:plus|bonus|equity|benefits|commission|ote|base|doe)\b/i.test(pp[2])) {
+    t = `${t.slice(0, pp.index)} ${pp[2]}`
+  }
 
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
