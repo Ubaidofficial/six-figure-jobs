@@ -78,10 +78,16 @@ describe('robots route sitemap declarations', () => {
   it('keeps crawlers off the signed-in pages, and only those', async () => {
     const body = await (await GET()).text()
     const groups = body.split(/\n\s*\n/)
-    for (const g of [groups[0], groups.find((x) => x.includes('User-agent: AhrefsBot'))!, groups.find((x) => x.includes('User-agent: PerplexityBot'))!]) {
-      expect(g).toContain('Disallow: /account/')
-      expect(g).toContain('Disallow: /sign-in')
+    // Every named group, since a crawler with its own group skips the `*` one (ClaudeBot read /sign-in 234 times on
+    // 2026-12-05 when its group lacked these).
+    for (const bot of ['*', 'AhrefsBot', 'PerplexityBot', 'OAI-SearchBot', 'GPTBot', 'anthropic-ai', 'ClaudeBot']) {
+      const g = groups.find((x) => x.split('\n').includes(`User-agent: ${bot}`))!
+      for (const rule of ['Disallow: /account/', 'Disallow: /sign-in', 'Disallow: /search', 'Disallow: /api/', 'Disallow: /ubaid93/']) {
+        expect(g).toContain(rule)
+      }
     }
+    // The training crawlers' group keeps no delay, as before.
+    expect(groups.find((x) => x.includes('User-agent: ClaudeBot'))).not.toContain('Crawl-delay')
     // Public pages stay crawlable for Google.
     for (const path of ['/jobs', '/job/', '/company/', '/remote', '/salary', '/blog']) {
       expect(groups[0]).not.toMatch(new RegExp(`^Disallow: ${path}`, 'm'))
