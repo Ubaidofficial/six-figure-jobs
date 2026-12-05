@@ -266,7 +266,10 @@ export async function ingestJob(input: ScrapedJobInput): Promise<IngestResult> {
     // A job the owner expired by hand stays expired, even when its source still lists it (lib/admin/adminExpired.ts).
     // One found live was reactivated in a race (a sync that read it just before the owner's Expire): expire it again.
     if (await isAdminExpired(existing.id)) {
-      if (!existing.isExpired) await prisma.job.update({ where: { id: existing.id }, data: { isExpired: true } })
+      if (!existing.isExpired) {
+        await prisma.job.update({ where: { id: existing.id }, data: { isExpired: true } })
+        noteJobWrite(input.existingJobCache, [existing], null)
+      }
       return { status: 'skipped', reason: 'expired-by-admin', jobId: existing.id, dedupeKey: existing.dedupeKey ?? undefined }
     }
 
@@ -524,6 +527,7 @@ async function createNewJob(
         },
       }),
     )
+    noteJobWrite(input.existingJobCache, [input], jobData.applyUrl)
 
     await notifyJobInsertedForIndexing({
       id: jobId,
@@ -700,6 +704,7 @@ async function upgradeJob(
     where: { id: existing.id },
     data: updateData,
   })
+  noteJobWrite(input.existingJobCache, [existing, input], updateData.applyUrl)
 
   ingestLog(`[ingest] Upgraded job ${existing.id} from ${existing.source} to ${input.source}`)
 
@@ -882,6 +887,7 @@ async function refreshJob(
       validThrough: sourceExpiresAt ?? buildEffectiveValidThroughDate(input, existing.postedAt),
     },
   })
+  noteJobWrite(input.existingJobCache, [existing, input], updateData.applyUrl ?? existing.applyUrl)
 
   if (changed) {
     await enqueueJobIndexingUpdate(existing.id, 'job_updated', updateData.title || existing.title)
@@ -961,10 +967,17 @@ async function findExistingJob(
     (found.externalId !== undefined ? found.externalId === input.externalId : found.id === stableJobId)
   if (sameIdentity) return found
 
-  const own = await prisma.job.findUnique({
-    where: { externalId_source: { externalId: input.externalId, source: input.source } },
-    select: existingJobSelect(),
-  })
+  // The ATS sync reads every posting's own row in one query per company (lib/jobs/ingestFromAts.ts), so most postings
+  // need no query here: about 49,000 of the 87,000 postings in the 2026-12-03 scrape were new and turned away by the pay
+  // floor, and each cost this lookup and the apply-link one below, from GitHub's runner to the database in Europe.
+  const cache = input.existingJobCache
+  const identity = ingestIdentityKey(input.source, input.externalId)
+  const own = cache?.identities?.has(identity)
+    ? (cache.identities.get(identity) ?? null)
+    : await prisma.job.findUnique({
+        where: { externalId_source: { externalId: input.externalId, source: input.source } },
+        select: existingJobSelect(),
+      })
   if (own ?? found) return own ?? found
 
   // The same posting from another source (the employer's ATS and freehire, each with its own id, often another title or
@@ -973,10 +986,14 @@ async function findExistingJob(
   // link is the stored copy, as the self-heal already counts it (one live job per link); source priority then decides.
   const link = cleanApplyUrlForSource(input.source, input.applyUrl, input.url)?.trim()
   if (!link) return null
-  const sameLink = await prisma.job.findFirst({
-    where: { companyId: company.id, isExpired: false, applyUrl: link },
-    select: existingJobSelect(),
-  })
+  // The cache holds every link of the company's rows (and each one written since), so a link it lacks cannot match.
+  const sameLink =
+    cache?.applyUrls && !cache.applyUrls.has(link)
+      ? null
+      : await prisma.job.findFirst({
+          where: { companyId: company.id, isExpired: false, applyUrl: link },
+          select: existingJobSelect(),
+        })
   if (sameLink) return sameLink
 
   // freehire stores many re-posts under a made-up company ("event-management", "data-business-intelligence"), so the
@@ -1142,6 +1159,28 @@ function rememberExistingJob(
       cache.byTitleCompanySource.set(sameCompanyTitleKey, sameCompanyJobs)
     }
   }
+}
+
+/** Key of IngestExistingJobCache.identities: a job's (source, externalId), unique in the database. */
+export function ingestIdentityKey(source: string, externalId: string): string {
+  return `${source}\u0000${externalId}`
+}
+
+/**
+ * After a write to a job row: the cache no longer answers for the identities involved (an upgrade moves a row to the
+ * posting's identity, an admin expiry changes isExpired), so their lookups go back to the database, and the link written
+ * joins the company's links.
+ */
+function noteJobWrite(
+  cache: IngestExistingJobCache | null | undefined,
+  rows: Array<{ source?: unknown; externalId?: unknown }>,
+  applyUrl: string | null | undefined,
+) {
+  if (!cache) return
+  for (const row of rows) {
+    if (typeof row.source === 'string' && typeof row.externalId === 'string') cache.identities?.delete(ingestIdentityKey(row.source, row.externalId))
+  }
+  if (applyUrl) cache.applyUrls?.add(applyUrl)
 }
 
 function buildJobId(source: string, externalId: string): string {

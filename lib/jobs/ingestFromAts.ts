@@ -8,7 +8,7 @@
 //
 // NOTE: Company must already exist (created by board scrapers or seed scripts).
 
-import { ingestJob } from '../ingest'
+import { ingestIdentityKey, ingestJob } from '../ingest'
 import { makeAtsSource } from '../ingest/sourcePriority'
 import type { IngestExistingJob, IngestExistingJobCache, ResolvedCompany, ScrapedJobInput } from '../ingest/types'
 import { normalizeRole } from '../normalizers/role'
@@ -626,13 +626,23 @@ function rememberExistingJob(cache: IngestExistingJobCache, job: IngestExistingJ
   }
 }
 
+const IDENTITY_CHUNK = 1000
+
+/**
+ * Every row of the company, and the postings' own rows (source, externalId), wherever their company: with them the ingest
+ * looks up a posting's own row and its apply link without a query (findExistingJob in lib/ingest/index.ts).
+ */
 async function loadExistingJobCacheForCompany(
   companyId: string,
+  source: string,
+  externalIds: string[],
 ): Promise<IngestExistingJobCache> {
   const cache: IngestExistingJobCache = {
     byId: new Map(),
     byDedupeKey: new Map(),
     byTitleCompanySource: new Map(),
+    identities: new Map(),
+    applyUrls: new Set(),
   }
 
   const jobs = await prisma.job.findMany({
@@ -644,9 +654,25 @@ async function loadExistingJobCacheForCompany(
 
   for (const job of jobs) {
     rememberExistingJob(cache, job)
+    if (job.applyUrl) cache.applyUrls!.add(job.applyUrl)
+  }
+
+  const ids = [...new Set(externalIds)]
+  for (let i = 0; i < ids.length; i += IDENTITY_CHUNK) {
+    const chunk = ids.slice(i, i + IDENTITY_CHUNK)
+    const rows = await prisma.job.findMany({
+      where: { source, externalId: { in: chunk } },
+      select: existingJobSelect(),
+    })
+    for (const id of chunk) cache.identities!.set(ingestIdentityKey(source, id), null)
+    for (const row of rows) if (row.externalId) cache.identities!.set(ingestIdentityKey(source, row.externalId), row)
   }
 
   return cache
+}
+
+function rawExternalId(raw: any): string | null {
+  return (raw.externalId as string) ?? (raw.id != null ? String(raw.id) : null)
 }
 
 // =============================================================================
@@ -682,7 +708,11 @@ export async function upsertJobsForCompanyFromAts(
     atsUrl: company.atsUrl ?? null,
     lastScrapedAt: company.lastScrapedAt ?? null,
   }
-  const existingJobCache = await loadExistingJobCacheForCompany(companyId)
+  const existingJobCache = await loadExistingJobCacheForCompany(
+    companyId,
+    makeAtsSource(atsProvider),
+    rawJobs.map(rawExternalId).filter((id): id is string => Boolean(id)),
+  )
 
   let created = 0
   let updated = 0
@@ -691,8 +721,7 @@ export async function upsertJobsForCompanyFromAts(
 
   for (const raw of rawJobs) {
     try {
-      const externalId: string | null =
-        (raw.externalId as string) ?? (raw.id != null ? String(raw.id) : null)
+      const externalId: string | null = rawExternalId(raw)
 
       if (!externalId) {
         skipped++
