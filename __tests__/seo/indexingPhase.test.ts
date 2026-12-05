@@ -135,6 +135,20 @@ describe('isPhaseIndexable', () => {
     delete process.env.SALARY_LOCATION_RELEASED_BATCH
   })
 
+  it('in phase 1 indexes a country salary hub only once its country pages are released (every other country: batch 7)', () => {
+    setPhase('1')
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+    const hub = (countryCode: string) => isPhaseIndexable({ pageType: 'salary-country', countryCode })
+    expect(hub('ES')).toBe(true)
+    expect(hub('GB')).toBe(false) // batch 2
+    expect(hub('IN')).toBe(false) // batch 7
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '7'
+    expect(hub('GB')).toBe(true)
+    expect(hub('IN')).toBe(true)
+    expect(isPhaseIndexable({ pageType: 'salary-city', countryCode: 'IN', citySlug: 'bangalore' })).toBe(false) // batch 8
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+  })
+
   it('allows everything in phase 2+', () => {
     setPhase('2')
     expect(isPhaseIndexable({ roleSlug: 'anything', countryCode: 'JP' })).toBe(true)

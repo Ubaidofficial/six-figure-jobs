@@ -7,8 +7,10 @@
 
 import { formatPay, levelLabel } from './roleGuideContent'
 import { MIN_LOCATION_LISTINGS, type LocationSalaryGuide } from './locationGuide'
+import { OBSERVATION_WINDOW_DAYS, describeAllPay, type AllPayFigures } from './payObservations'
 
-type Args = { roleName: string; place: string; bandLabel: string; guide: LocationSalaryGuide }
+/** allPay: the "all posted pay" figures (lib/salary/payObservations.ts), when there are enough postings. */
+type Args = { roleName: string; place: string; bandLabel: string; guide: LocationSalaryGuide; allPay?: AllPayFigures | null }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -52,7 +54,9 @@ export function buildLocationFaq(args: Args): Array<{ q: string; a: string }> {
 
   faq.push({
     q: `Is this the average ${roleName} salary in ${place}?`,
-    a: `No. We only list jobs that pay ${bandLabel} or more, so these figures describe the best-paid ${roleName} roles in ${place}, not the average across all of them, which is lower. Use them to see what the top of the market pays and which employers pay it.`,
+    a: args.allPay
+      ? `The figures above are from the jobs we list, which pay ${bandLabel} or more: the top of the market. ${describeAllPay({ subject: `${roleName} postings`, place: `in ${place}`, bandLabel, figures: args.allPay, currency: c })} Only postings that state their pay are counted, so it is an estimate of the market, not of every salary.`
+      : `No. We only list jobs that pay ${bandLabel} or more, so these figures describe the best-paid ${roleName} roles in ${place}, not the average across all of them, which is lower. Use them to see what the top of the market pays and which employers pay it.`,
   })
 
   if (f && guide.levels && guide.levels.length >= 2) {
@@ -74,7 +78,7 @@ export function buildLocationFaq(args: Args): Array<{ q: string; a: string }> {
 
   faq.push({
     q: 'Where do these figures come from?',
-    a: `From the pay ranges employers publish in live job listings tagged for ${place}, in ${c}, including remote and hybrid roles. No surveys or estimates. Listings are refreshed daily and removed when they close.`,
+    a: `From the pay ranges employers publish in live job listings tagged for ${place}, in ${c}, including remote and hybrid roles${args.allPay ? `; the average also counts the postings below ${bandLabel.replace(/\+/g, '')} seen in the last ${OBSERVATION_WINDOW_DAYS} days, which we do not list` : ''}. No surveys or estimates. Listings are refreshed daily and removed when they close.`,
   })
 
   return faq

@@ -65,7 +65,12 @@ type Pseo = {
 /** counts[role] = { jobs, salary, remote }; pseo = counts for the skill / city / level / role x skill pages */
 function mockDb(counts: Record<string, { jobs: number; salary: number; remote: number }>, pseo: Pseo = {}) {
   groupBy.mockImplementation(async ({ by, where }: { by: string[]; where: { country?: string } }) =>
-    by.includes('citySlug')
+    by.includes('countryCode')
+      ? [...new Set((pseo.salaryGroups ?? []).map((g) => g.country ?? 'ES'))].map((cc) => ({
+          countryCode: cc,
+          _count: { _all: (pseo.salaryGroups ?? []).filter((g) => (g.country ?? 'ES') === cc).reduce((n, g) => n + g.count, 0) },
+        }))
+      : by.includes('citySlug')
       ? (pseo.salaryGroups ?? []).filter((g) => (g.country ?? 'ES') === where.country).map((g) => ({
           roleSlug: g.roleSlug,
           citySlug: g.citySlug,
@@ -229,11 +234,30 @@ describe('salary pages by country and city, by released batch', () => {
     expect(await batchPaths(4)).toEqual([])
     process.env.SALARY_LOCATION_RELEASED_BATCH = '6'
     __clearMemoForTests()
-    expect(await batchPaths(2)).toEqual(['/salary/data-engineer/united-kingdom']) // country pages; its cities come in 5
-    expect(await batchPaths(4)).toEqual(['/salary/data-engineer/united-states'])
+    // Country pages and the country hub; its cities come in 5.
+    expect(await batchPaths(2)).toEqual(['/salary/data-engineer/united-kingdom', '/salary/country/united-kingdom'])
+    expect(await batchPaths(4)).toEqual(['/salary/data-engineer/united-states', '/salary/country/united-states'])
     expect(await batchPaths(5)).toEqual(['/salary/data-engineer/united-kingdom/london', '/salary/city/london'])
     expect(await batchPaths(6)).toEqual(['/salary/data-engineer/united-states/new-york', '/salary/city/new-york'])
     expect(await batchPaths(99)).toEqual([])
+  })
+
+  it('releases every other country in batches 7 (country pages and hub) and 8 (curated cities), by its English name', async () => {
+    mockDb({}, {
+      salaryGroups: [
+        { roleSlug: 'data-engineer', citySlug: 'bangalore', count: 5, country: 'IN' },
+        { roleSlug: 'data-engineer', citySlug: 'pune', count: 5, country: 'IN' }, // not curated
+        { roleSlug: 'data-engineer', citySlug: 'warsaw', count: 2, country: 'PL' },
+        { roleSlug: 'data-engineer', citySlug: 'london', count: 5, country: 'GB' }, // named in batch 2: never in 7
+      ],
+    })
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '6'
+    __clearMemoForTests()
+    expect(await batchPaths(7)).toEqual([]) // not released
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '8'
+    __clearMemoForTests()
+    expect(await batchPaths(7)).toEqual(['/salary/data-engineer/india', '/salary/country/india']) // Poland: 2 listings
+    expect(await batchPaths(8)).toEqual(['/salary/data-engineer/india/bangalore', '/salary/city/bangalore'])
   })
 
   it('lists a curated city hub with its city pages once the city has 5 listings over every role', async () => {

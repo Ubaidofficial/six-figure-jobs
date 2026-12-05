@@ -20,17 +20,19 @@
 // from the 2026-12-05 `database audit` (run 47453862005, scripts/auditSalaryLocationPages.ts): of the 46 countries with
 // live jobs, 16 had a page with 5+ listings, 427 country pages and 1,002 city pages in all, most of them in the US. So
 // small markets go first, country pages before city pages, and the US last. A country with no page yet is still placed
-// in a batch: its pages are released once they reach 5 listings. Countries without a URL slug (lib/seo/countrySlug.ts:
-// India, Luxembourg, Poland and others, 1 page or none each) are left out; their pages stay `noindex`.
+// in a batch: its pages are released once they reach 5 listings. Every other country (India, Luxembourg, Poland, Japan
+// ... "the top 100 countries", owner's request 2026-12-05) is in the last two batches, `*` and `*:cities`, under its
+// English name (salaryCountrySlug in lib/seo/countrySlug.ts); their pages exist from now on and stay `noindex` until then.
 //
 // City pages: only the curated cities (CITY_TARGETS, one slug per city) are released. The listings spell one city
 // several ways ("london", "london-area", "greater-london"; "wien" and "vienna"), and releasing each spelling would put
 // near-duplicate pages in front of Google.
 
+import { normalizeCountryCode } from '../location/country'
 import { CITY_TARGETS } from './pseoTargets'
 import { LONG_TAIL_WAVE, getSitemapWave } from './sitemapWaves'
 
-/** `XX` = the country pages of XX; `XX:cities` = its city pages. Countries not listed are never released here. */
+/** `XX` = the country pages of XX; `XX:cities` = its city pages; `*` and `*:cities` = those of every other country. */
 export const SALARY_LOCATION_BATCHES: ReadonlyArray<ReadonlyArray<string>> = [
   // 1 (released 2026-12-05): Spain, 3 country pages and 2 city pages.
   ['ES', 'ES:cities'],
@@ -48,7 +50,16 @@ export const SALARY_LOCATION_BATCHES: ReadonlyArray<ReadonlyArray<string>> = [
   ],
   // 6: city pages of the US (curated cities only; new-york 61, san-francisco 46, chicago 26, boston 17, austin 15 ...).
   ['US:cities'],
+  // 7: country pages of every other country (`*`: any ISO country not listed above; the 2026-12-05 audit found 1 page
+  // or none each: IN, LU, PL, JP ...).
+  ['*'],
+  // 8: city pages of every other country (curated cities only: Bangalore, Warsaw, Prague, Tokyo, Hong Kong, Tel Aviv,
+  // Dubai ...).
+  ['*:cities'],
 ]
+
+/** The keys `*` and `*:cities` stand for every ISO country not named in a batch. */
+export const OTHER_COUNTRIES = '*'
 
 export const SALARY_LOCATION_BATCH_COUNT = SALARY_LOCATION_BATCHES.length
 
@@ -56,10 +67,17 @@ const BATCH_OF = new Map<string, number>(
   SALARY_LOCATION_BATCHES.flatMap((keys, i) => keys.map((key) => [key, i + 1] as const)),
 )
 
-/** The batch of a country's country pages, or of its city pages; null when they are in no batch. */
+/** True for a country named in a batch (not one of the `*` countries). */
+export function isNamedSalaryLocationCountry(countryCode: string): boolean {
+  return BATCH_OF.has(String(countryCode || '').toUpperCase().trim())
+}
+
+/** The batch of a country's country pages, or of its city pages; null for a value that is not an ISO country code. */
 export function getSalaryLocationBatch(countryCode: string, city: boolean): number | null {
-  const code = String(countryCode || '').toUpperCase().trim()
-  return BATCH_OF.get(city ? `${code}:cities` : code) ?? null
+  const code = normalizeCountryCode(countryCode)
+  if (!code) return null
+  const key = isNamedSalaryLocationCountry(code) ? code : OTHER_COUNTRIES
+  return BATCH_OF.get(city ? `${key}:cities` : key) ?? null
 }
 
 function clampBatch(n: number): number {

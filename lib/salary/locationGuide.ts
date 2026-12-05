@@ -42,6 +42,8 @@ export type LocationSalaryGuide = {
   cities: GroupSalary[]
   companies: GroupSalary[]
   asOf: Date | null
+  /** Each listing's midpoint, ascending (for the "all posted pay" figures, lib/salary/payObservations.ts). */
+  values: number[]
 }
 
 const num = (v: bigint | number | null): number | null => (v == null ? null : Number(v))
@@ -90,6 +92,7 @@ export function summarizeLocationGuide(rows: LocationRow[], currency: string): L
     cities: groupMedians(priced.map((p) => ({ name: p.r.city, slug: p.r.citySlug, value: p.mid }))),
     companies: groupMedians(priced.map((p) => ({ name: p.r.companyName, slug: p.r.companySlug, value: p.mid }))),
     asOf: rows.reduce<Date | null>((latest, r) => (!latest || r.updatedAt > latest ? r.updatedAt : latest), null),
+    values: sorted,
   }
 }
 

@@ -37,6 +37,7 @@ import { SUPPORTED_ATS_PROVIDERS, type AtsProvider } from '../lib/scrapers/ats/t
 import { upsertJobsForCompanyFromAts } from '../lib/jobs/ingestFromAts'
 import { runExpiryCycle } from '../lib/jobs/expiry'
 import { runCompanyDiscovery } from './discoverCompanies'
+import { flushPayObservations } from '../lib/salary/payObservations'
 
 const __slog = (...args: any[]) => process.stdout.write(__format(...args) + "\n")
 const __serr = (...args: any[]) => process.stderr.write(__format(...args) + "\n")
@@ -803,6 +804,7 @@ main()
     process.exitCode = 1
   })
   .finally(async () => {
+    await flushPayObservations() // the last postings below the pay floor queued by the ingest (lib/salary/payObservations.ts)
     await prisma.$disconnect()
   })
 

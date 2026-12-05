@@ -1,6 +1,8 @@
 // lib/seo/countrySlug.ts
 // Helpers for mapping ISO country codes to SEO-friendly slugs + display names.
 
+import { ISO_COUNTRY_CODES, countryName, normalizeCountryCode } from '../location/country'
+
 export const COUNTRY_CODE_TO_NAME: Record<string, string> = {
   US: 'United States',
   CA: 'Canada',
@@ -93,4 +95,39 @@ export function isKnownCountryCode(code?: string | null): boolean {
 // Backwards-compatible alias used throughout the app
 export function countrySlugToCode(slug?: string | null): string | null {
   return slugToCountryCode(slug)
+}
+
+/**
+ * URL segment of a country on the salary pages (/salary/<role>/<country>, /salary/country/<country>): the slug above, else
+ * the country's English name ("india", "poland", "czech-republic"), so every country with listings has a page by name
+ * (owner's request, 2026-12-05: salary pages for the top 100 countries). Kept separate from countryCodeToSlug, whose null
+ * other pages rely on. Null for a value that is not an ISO country code.
+ */
+export function salaryCountrySlug(code?: string | null): string | null {
+  const known = countryCodeToSlug(code)
+  if (known) return known
+  const cc = normalizeCountryCode(code)
+  const name = cc ? countryName(cc) : null
+  if (!cc || !name || name === cc) return null
+  return name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+let salarySlugToCode: Map<string, string> | null = null
+
+/** Reverse of salaryCountrySlug: "india" -> "IN". Null for an unknown slug. */
+export function salaryCountrySlugToCode(slug?: string | null): string | null {
+  if (!slug) return null
+  if (!salarySlugToCode) {
+    salarySlugToCode = new Map()
+    for (const cc of ISO_COUNTRY_CODES) {
+      const s = salaryCountrySlug(cc)
+      if (s && !salarySlugToCode.has(s)) salarySlugToCode.set(s, cc)
+    }
+  }
+  return salarySlugToCode.get(slug.toLowerCase()) ?? null
 }
