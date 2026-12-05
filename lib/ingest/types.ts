@@ -233,6 +233,13 @@ export interface IngestExistingJobCache {
   byId: Map<string, IngestExistingJob>
   byDedupeKey: Map<string, IngestExistingJob>
   byTitleCompanySource: Map<string, IngestExistingJob[]>
+  /**
+   * The postings' own rows, read in one query per company (key: ingestIdentityKey(source, externalId); null: no row).
+   * A key that is absent is not known, and is looked up in the database.
+   */
+  identities?: Map<string, IngestExistingJob | null>
+  /** Every applyUrl held by the company's rows when the cache was built, plus each one written since. */
+  applyUrls?: Set<string>
 }
 
 // =============================================================================
