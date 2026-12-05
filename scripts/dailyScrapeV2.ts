@@ -72,6 +72,8 @@ interface CliOptions {
   concurrency: number
   atsConcurrency: number
   atsTimeoutMs: number
+  /** Stop starting ATS companies this long after the ATS phase began (null: no limit). */
+  atsBudgetMs: number | null
   dryRun: boolean
   maxAtsCompanies: number | null
   sourceFilter: string[] | null
@@ -80,6 +82,7 @@ interface CliOptions {
 const ATS_COMPANY_PAGE_SIZE = 500
 const DEFAULT_ATS_TIMEOUT_MS = 90_000
 const MAX_ATS_TIMEOUT_MS = 10 * 60 * 1000
+const MAX_ATS_BUDGET_MINUTES = 6 * 60
 
 // Companies whose last scrape failed get a cooldown before we retry them, so
 // a persistently broken endpoint doesn't burn cycles every run. Override via
@@ -138,6 +141,18 @@ function parseCliArgs(): CliOptions {
     MAX_ATS_TIMEOUT_MS,
   )
 
+  // Since the database moved to the VPS in Europe (2026-11-14), each job's queries cross the Atlantic from GitHub's runner
+  // (about 0.35 s a job), and the scrape of all 4,658 ATS companies no longer fits the workflow's limit: every scheduled
+  // run from 2026-11-23 was cancelled at 120 minutes, about 2,100 companies in, so the steps after it never ran. With a
+  // budget, the run stops starting companies when it is spent and finishes normally; the rest are the first ones taken
+  // next run (oldest scrape first).
+  const atsBudgetMinutes = parsePositiveInt(
+    getFlagValue('--ats-budget-minutes') || process.env.ATS_BUDGET_MINUTES || null,
+    0,
+    MAX_ATS_BUDGET_MINUTES,
+  )
+  const atsBudgetMs = atsBudgetMinutes > 0 ? atsBudgetMinutes * 60 * 1000 : null
+
   const maxAtsCompaniesRaw = getFlagValue('--max-ats-companies')
   const maxAtsCompanies =
     maxAtsCompaniesRaw && Number(maxAtsCompaniesRaw) > 0
@@ -163,6 +178,7 @@ function parseCliArgs(): CliOptions {
     concurrency,
     atsConcurrency,
     atsTimeoutMs,
+    atsBudgetMs,
     dryRun,
     maxAtsCompanies,
     sourceFilter,
@@ -444,8 +460,15 @@ async function runAtsScrapers(options: CliOptions): Promise<DailyScrapeStats> {
   const failedSources: string[] = []
   const failedCompanies: string[] = []
   const sourceMetrics: SourceRunMetric[] = []
+  const deadline = options.atsBudgetMs ? Date.now() + options.atsBudgetMs : null
+  let leftForNextRun = 0
 
   await runWithConcurrency(companies, options.atsConcurrency, async (company) => {
+    // Budget spent: not started, and its lastScrapedAt is untouched, so it is among the first next run.
+    if (deadline && Date.now() >= deadline) {
+      leftForNextRun++
+      return
+    }
     const provider = company.atsProvider as AtsProvider
     const slug = company.slug ?? company.id
     const metricKey = `ats:${provider}:${slug}`
@@ -561,6 +584,11 @@ async function runAtsScrapers(options: CliOptions): Promise<DailyScrapeStats> {
   __slog(`  Updated: ${totalUpdated}`)
   __slog(`  Skipped: ${totalSkipped}`)
   __slog(`  Errors : ${totalErrors}\n`)
+  if (leftForNextRun) {
+    __slog(
+      `  ⏱ ATS budget of ${options.atsBudgetMs! / 60_000} min spent: ${companies.length - leftForNextRun} of ${companies.length} companies scraped, ${leftForNextRun} left for the next run (oldest scrape first).\n`,
+    )
+  }
   printSlowestSources(sourceMetrics, 'ATS')
 
   if (failedCompanies.length) {
@@ -703,6 +731,7 @@ async function main() {
   __slog(`Board concurrency : ${options.concurrency}`)
   __slog(`ATS concurrency : ${options.atsConcurrency}`)
   __slog(`ATS timeout : ${formatDuration(options.atsTimeoutMs)}`)
+  __slog(`ATS budget : ${options.atsBudgetMs ? `${options.atsBudgetMs / 60_000} min` : 'none'}`)
   __slog(`Max ATS companies : ${options.maxAtsCompanies ?? 'all'}`)
   __slog(`Source filter : ${options.sourceFilter?.join(', ') || 'all'}`)
   __slog('')
