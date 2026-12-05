@@ -42,6 +42,8 @@ jobs:
           EXPECTED_DB_TARGET_FINGERPRINT: ${{ vars.PRODUCTION_DB_TARGET_FINGERPRINT }}
         run: npm run scrape:db-target
 
+      - name: AI crawler reads of our pages, last 14 days (read-only)
+        run: npx tsx scripts/auditAiCrawlers.ts --days=14
       - name: Workday tenants in stored job ids against board URLs (read-only)
         run: npx tsx scripts/auditWorkdayTenants.ts
       - name: Salary pages by country that clear the 5-listing gate (read-only)

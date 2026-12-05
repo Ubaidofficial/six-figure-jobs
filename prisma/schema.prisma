@@ -128,7 +128,6 @@ model Job {
   @@index([aiQualityScore])
   @@index([lastAiEnrichedAt])
   @@index([validThrough])
-
   // Composite indexes for common listing/filter pages (scale to 50k+ jobs)
   @@index([isExpired, createdAt], map: "Job_active_createdAt_idx")
   @@index([isExpired, updatedAt, id], map: "Job_active_updatedAt_id_idx")
@@ -143,17 +142,17 @@ model Job {
 }
 
 model CompanyATS {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   companyName  String
-  companySlug  String   @unique
+  companySlug  String    @unique
   atsType      String
-  atsUrl       String   @unique
+  atsUrl       String    @unique
   discoveredBy String
-  isActive     Boolean  @default(true)
+  isActive     Boolean   @default(true)
   lastScraped  DateTime?
-  jobCount     Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  jobCount     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([atsType])
   @@index([isActive])
@@ -182,38 +181,38 @@ model SalaryAggregate {
 }
 
 model Company {
-  id                 String          @id @default(cuid())
-  name               String
-  slug               String          @unique
-  website            String?
-  logoUrl            String?
-  description        String?
-  linkedinUrl        String?
-  sizeBucket         String?
-  tagsJson           String?
-  fundingSummary     String?
-  industry           String?
-  atsProvider        String?
-  atsUrl             String?
-  atsSlug            String?
-  lastScrapedAt      DateTime?
-  scrapeStatus       String?
-  scrapeError        String?
-  jobCount           Int             @default(0)
-  totalJobCount      Int?
-  lastJobCountSyncAt DateTime?
-  countryCode        String?
-  headquarters       String?
-  employeeCount      Int?
-  fundingStage       String?
-  foundedYear        Int?
+  id                       String          @id @default(cuid())
+  name                     String
+  slug                     String          @unique
+  website                  String?
+  logoUrl                  String?
+  description              String?
+  linkedinUrl              String?
+  sizeBucket               String?
+  tagsJson                 String?
+  fundingSummary           String?
+  industry                 String?
+  atsProvider              String?
+  atsUrl                   String?
+  atsSlug                  String?
+  lastScrapedAt            DateTime?
+  scrapeStatus             String?
+  scrapeError              String?
+  jobCount                 Int             @default(0)
+  totalJobCount            Int?
+  lastJobCountSyncAt       DateTime?
+  countryCode              String?
+  headquarters             String?
+  employeeCount            Int?
+  fundingStage             String?
+  foundedYear              Int?
   // When the freehire sync last asked freehire for this company's website (found or not). The sync skips companies
   // asked in the last 30 days, and those that already have a website (lib/scrapers/freehireCompanyWebsites.ts).
   freehireWebsiteCheckedAt DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
-  sources            CompanySource[]
-  jobs               Job[]
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+  sources                  CompanySource[]
+  jobs                     Job[]
 
   @@index([atsProvider])
   @@index([scrapeStatus])
@@ -354,15 +353,15 @@ model AdminUser {
 }
 
 model ErrorLog {
-  id         String   @id @default(cuid())
-  message    String
-  stack      String?
-  url        String?
-  userAgent  String?
-  context    String?
-  severity   String   @default("error")
-  status     String   @default("new")
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  message   String
+  stack     String?
+  url       String?
+  userAgent String?
+  context   String?
+  severity  String   @default("error")
+  status    String   @default("new")
+  createdAt DateTime @default(now())
 
   @@index([status])
   @@index([createdAt])
@@ -373,8 +372,8 @@ model JobIndexingQueue {
   id             String    @id @default(cuid())
   jobId          String
   url            String
-  type           String    // "URL_UPDATED" | "URL_DELETED"
-  reason         String    // "new_job", "job_updated", "job_expired", "manual"
+  type           String // "URL_UPDATED" | "URL_DELETED"
+  reason         String // "new_job", "job_updated", "job_expired", "manual"
   status         String    @default("pending") // "pending", "sent", "failed", "skipped"
   dedupeKey      String    @unique
   attempts       Int       @default(0)
@@ -409,15 +408,15 @@ model ApplyClick {
 // ---------------------------------------------------------------------------
 
 model User {
-  id               String         @id @default(cuid())
+  id               String            @id @default(cuid())
   name             String?
-  email            String?        @unique
+  email            String?           @unique
   emailVerified    DateTime?
   image            String?
   // Set the first time the user starts a checkout; every Stripe event is mapped to a user through it.
-  stripeCustomerId String?        @unique
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  stripeCustomerId String?           @unique
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
   accounts         Account[]
   subscriptions    Subscription[]
   creditLedger     CreditLedger[]
@@ -541,15 +540,15 @@ model ApplicationKit {
 
 // What the user lets us put on application forms (the résumé is in Resume; the email is the account's). One per user.
 model ApplyProfile {
-  userId    String   @id
-  firstName String
-  lastName  String
-  phone     String
-  country   String?
-  city      String?
-  linkedin  String?
-  website   String?
-  github    String?
+  userId            String   @id
+  firstName         String
+  lastName          String
+  phone             String
+  country           String?
+  city              String?
+  linkedin          String?
+  website           String?
+  github            String?
   // Answers to common application questions, typed by the user, matched to questions by their label (plan.ts).
   currentCompany    String?
   currentTitle      String?
@@ -558,8 +557,8 @@ model ApplyProfile {
   noticePeriod      String?
   salaryExpectation String?
   languages         String?
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // An answer the user gave to an employer's question, kept (unless they opt out) so the same question on a later
@@ -836,4 +835,18 @@ model PayObservation {
 
   @@unique([source, externalId])
   @@index([countryCode, currency, lastSeenAt])
+}
+
+/// Page loads by AI crawlers per UTC day, crawler and path (no query string), counted by proxy.ts
+/// (lib/analytics/aiCrawlerHits.ts) and reported by scripts/auditAiCrawlers.ts. goneHits: loads that answered 410.
+model AiCrawlerHit {
+  day      DateTime @db.Date
+  bot      String
+  path     String
+  hits     Int      @default(0)
+  goneHits Int      @default(0)
+  firstAt  DateTime @default(now()) @db.Timestamptz(6)
+  lastAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([day, bot, path])
 }
