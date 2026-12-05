@@ -77,6 +77,8 @@ interface CliOptions {
   dryRun: boolean
   maxAtsCompanies: number | null
   sourceFilter: string[] | null
+  /** Only the Workday boards refused with HTTP 429 since this time (a second job, on another runner). */
+  retryWorkday429Since: Date | null
 }
 
 const ATS_COMPANY_PAGE_SIZE = 500
@@ -172,8 +174,18 @@ function parseCliArgs(): CliOptions {
         )
       : null
 
+  // Workday's Cloudflare front refuses (429) about half the Workday boards for a given GitHub runner address, for minutes,
+  // whatever the user agent, and which boards depends on the address (probe from two runners, 2026-12-05). The workflow
+  // retries those boards in a second job, which gets another runner; their failure is stamped in this run, so the
+  // failure cooldown is skipped for them.
+  const retrySinceArg = getFlagValue('--retry-workday-429-since')
+  const retryWorkday429Since = retrySinceArg ? new Date(retrySinceArg) : null
+  if (retryWorkday429Since && Number.isNaN(retryWorkday429Since.getTime())) {
+    throw new Error(`--retry-workday-429-since is not a date: ${retrySinceArg}`)
+  }
+
   return {
-    mode,
+    mode: retryWorkday429Since ? 'ats' : mode,
     fast,
     concurrency,
     atsConcurrency,
@@ -182,6 +194,7 @@ function parseCliArgs(): CliOptions {
     dryRun,
     maxAtsCompanies,
     sourceFilter,
+    retryWorkday429Since,
   }
 }
 
@@ -364,22 +377,30 @@ async function loadAtsCompanies(options: CliOptions) {
     const failureCooldownCutoff =
       ATS_FAILURE_COOLDOWN_MS > 0 ? new Date(Date.now() - ATS_FAILURE_COOLDOWN_MS) : null
     const page = await prisma.company.findMany({
-      where: {
-        atsProvider: { in: [...SUPPORTED_ATS_PROVIDERS] },
-        atsUrl: { not: null },
-        // Recently-failed companies get a cooldown so we don't hammer broken
-        // endpoints every run. Companies that have never been scraped
-        // (lastScrapedAt = null) always pass — first attempts are unrestricted.
-        ...(failureCooldownCutoff
-          ? {
-              OR: [
-                { scrapeStatus: { not: 'failed' } },
-                { lastScrapedAt: null },
-                { lastScrapedAt: { lt: failureCooldownCutoff } },
-              ],
-            }
-          : {}),
-      },
+      where: options.retryWorkday429Since
+        ? {
+            atsProvider: 'workday',
+            atsUrl: { not: null },
+            scrapeStatus: 'failed',
+            scrapeError: { contains: '429' },
+            lastScrapedAt: { gte: options.retryWorkday429Since },
+          }
+        : {
+            atsProvider: { in: [...SUPPORTED_ATS_PROVIDERS] },
+            atsUrl: { not: null },
+            // Recently-failed companies get a cooldown so we don't hammer broken
+            // endpoints every run. Companies that have never been scraped
+            // (lastScrapedAt = null) always pass — first attempts are unrestricted.
+            ...(failureCooldownCutoff
+              ? {
+                  OR: [
+                    { scrapeStatus: { not: 'failed' } },
+                    { lastScrapedAt: null },
+                    { lastScrapedAt: { lt: failureCooldownCutoff } },
+                  ],
+                }
+              : {}),
+          },
       orderBy: [
         { lastScrapedAt: 'asc' },
         { slug: 'asc' },
@@ -734,6 +755,9 @@ async function main() {
   __slog(`ATS budget : ${options.atsBudgetMs ? `${options.atsBudgetMs / 60_000} min` : 'none'}`)
   __slog(`Max ATS companies : ${options.maxAtsCompanies ?? 'all'}`)
   __slog(`Source filter : ${options.sourceFilter?.join(', ') || 'all'}`)
+  if (options.retryWorkday429Since) {
+    __slog(`Retry : Workday boards refused with 429 since ${options.retryWorkday429Since.toISOString()}`)
+  }
   __slog('')
 
   if (options.mode === 'boards' || options.mode === 'all') {
@@ -777,10 +801,10 @@ async function main() {
     __serr('⚠️  Visa sponsorship marking failed:', err)
   }
 
-  // Weekly company discovery: run on Sundays (or when FORCE_DISCOVER=1)
+  // Weekly company discovery: run on Sundays (or when FORCE_DISCOVER=1), by the main run only (not the Workday retry)
   const isSunday = new Date().getDay() === 0
   const forceDiscover = process.env.FORCE_DISCOVER === '1'
-  if ((isSunday || forceDiscover) && options.mode !== 'boards') {
+  if ((isSunday || forceDiscover) && options.mode !== 'boards' && !options.retryWorkday429Since) {
     __slog('🔍 Running weekly company discovery (YC + ATS)...')
     try {
       await runCompanyDiscovery()

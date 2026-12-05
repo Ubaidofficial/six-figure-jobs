@@ -10,6 +10,9 @@ name: Scheduled Job Scraper (GitHub Runner)
 # about 2,100 of 4,658 ATS companies in, so the steps after the scrape never ran. The scrape now runs 10 companies at a
 # time (was 5) and stops starting new ones after ATS_BUDGET_MINUTES; the rest are the first ones taken next run (oldest
 # scrape first). The steps after it take about 10 minutes.
+# Workday (2026-12-05): Workday's Cloudflare front answers 429 to about half the Workday boards for a given runner
+# address, for minutes, whatever the user agent, and which boards depends on the address (a probe from two runners). The
+# job workday-retry re-reads the boards refused with 429 in this run, on another runner.
 
 on:
   schedule:
@@ -51,6 +54,11 @@ jobs:
     timeout-minutes: 150
 
     if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
+
+    outputs:
+      started_at: ${{ steps.prep.outputs.started_at }}
+      mode: ${{ steps.prep.outputs.mode }}
+      dry_run: ${{ steps.prep.outputs.dry_run }}
 
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -132,6 +140,7 @@ jobs:
             MODE_HAS_BOARDS="true"
           fi
 
+          echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "source_filter=$SOURCE_FILTER" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
@@ -273,6 +282,63 @@ jobs:
         run: |
           echo "⚠️ Daily scrape workflow failed."
           echo "🔍 Inspect run logs + uploaded artifacts for the failing stage."
+
+  # The Workday boards refused with HTTP 429 during the scrape, once more from a new runner (another address). It runs
+  # after the whole scrape job, also when a later step of it failed, so its new jobs miss that run's location repair and
+  # slices until the next run (they get their short id at ingest). A new runner usually has another address; GitHub does
+  # not promise it.
+  workday-retry:
+    name: Retry Workday boards refused with 429
+    needs: scrape
+    if: ${{ !cancelled() && needs.scrape.outputs.started_at != '' && needs.scrape.outputs.dry_run != 'true' && needs.scrape.outputs.mode != 'boards' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      AI_ENRICHMENT_PAUSED: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Database target guard
+        shell: bash
+        env:
+          EXPECTED_DB_TARGET_FINGERPRINT: ${{ vars.PRODUCTION_DB_TARGET_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          npm run scrape:db-target | tee /tmp/workday-retry-db-target.log
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Retry Workday boards refused with 429
+        shell: bash
+        env:
+          ATS_BUDGET_MINUTES: "40"
+          PRISMA_CONNECTION_LIMIT: "10"
+        run: |
+          set -euo pipefail
+          echo "runner IP: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
+          npx tsx scripts/dailyScrapeV2.ts --ats-concurrency=5 \
+            "--retry-workday-429-since=${{ needs.scrape.outputs.started_at }}" | tee /tmp/workday-retry.log
+
+      - name: Upload retry logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: workday-retry-logs-${{ github.run_id }}
+          path: /tmp/workday-retry*.log
+          if-no-files-found: ignore
 
   seo-production-proof:
     name: Production SEO Proof
