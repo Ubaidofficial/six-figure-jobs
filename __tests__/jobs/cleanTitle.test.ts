@@ -44,6 +44,9 @@ describe('cleanJobTitle', () => {
     ['Laurel City BMW Master Technician Mechanic $50-$65 an hr - Relocation assistance in Laurel', null, 'Laurel City BMW Master Technician Mechanic - Relocation assistance in Laurel'],
     ['Madison City BMW Master Technician Mechanic $50-$65 an hr - Relocation assistance in Madison', null, 'Madison City BMW Master Technician Mechanic - Relocation assistance in Madison'],
     ['Staff Engineer $200k-$250k | Remote', null, 'Staff Engineer | Remote'],
+    // Live, 2026-12-05 quality snapshot (odd_title, freehire): "Starting" pay, with the place in brackets after it.
+    ['General Dentist - Starting $275,000 (Santa Maria)', null, 'General Dentist (Santa Maria)'],
+    ['Physical Therapist - Starting at $120K', null, 'Physical Therapist'],
   ])('%s -> %s', (title, location, expected) => {
     expect(cleanJobTitle(title, { location })).toBe(expected)
   })
@@ -70,6 +73,10 @@ describe('cleanJobTitle', () => {
     'Data Engineer - 2025652 - Remote',
     // Live, 2026-12-04: a project size, not pay.
     'Superintendent ($30M+ Ground Up Projects)',
+    // Live, 2026-12-05: funding, not pay.
+    'Lead Delivery Engineer | Defense Simulation (CFD/FEA) | Series B Physics AI | $187M Raised',
+    // The bracket after the pay is not a place.
+    'General Dentist - Starting $275,000 (plus bonus)',
     // Pay with OTE or after a bonus at the end of a part is left alone, as at the end of the title.
     'Account Executive $150K OTE - Remote',
     'Registered Nurse Sign-On Bonus $10,000 - Night Shift',
