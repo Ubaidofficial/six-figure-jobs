@@ -10,9 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Probe Workday careers pages and job API
+      - name: Probe Workday careers pages and job API (errors tolerated)
         shell: bash
         run: |
+          set +e
           echo "runner IP: $(curl -s https://api.ipify.org)"
           OURS='SixFigureJobs/1.0 (+job-board-scraper)'
           BROWSER='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
