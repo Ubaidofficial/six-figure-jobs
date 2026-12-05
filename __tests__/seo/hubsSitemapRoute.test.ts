@@ -21,7 +21,10 @@ afterAll(() => {
 })
 
 const aggregate = jest.fn()
-jest.mock('../../lib/prisma', () => ({ prisma: { job: { aggregate: (...a: unknown[]) => aggregate(...a) } } }))
+// groupBy: the Spain salary pages (collectSalaryLocationEntries); none in these tests.
+jest.mock('../../lib/prisma', () => ({
+  prisma: { job: { aggregate: (...a: unknown[]) => aggregate(...a), groupBy: async () => [] } },
+}))
 
 describe('sitemap routes', () => {
   beforeEach(() => {

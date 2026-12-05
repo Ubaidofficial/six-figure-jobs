@@ -99,6 +99,17 @@ describe('isPhaseIndexable', () => {
     expect(isPhaseIndexable({ roleSlug: 'rust-engineer', countryCode: 'US' })).toBe(false)
   })
 
+  it('unlocks salary pages for any role in Spain, and only there (owner, 2026-12-05)', () => {
+    setPhase('1')
+    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'seo-manager', countryCode: 'ES' })).toBe(true)
+    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'software-engineer', countryCode: 'es' })).toBe(true)
+    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'seo-manager', countryCode: 'FR' })).toBe(false)
+    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: null, countryCode: 'ES' })).toBe(false)
+    // Other page types in Spain stay closed.
+    expect(isPhaseIndexable({ roleSlug: 'seo-manager', countryCode: 'ES' })).toBe(false)
+    expect(isPhaseIndexable({ pageType: 'country', countryCode: 'ES' })).toBe(false)
+  })
+
   it('allows everything in phase 2+', () => {
     setPhase('2')
     expect(isPhaseIndexable({ roleSlug: 'anything', countryCode: 'JP' })).toBe(true)
