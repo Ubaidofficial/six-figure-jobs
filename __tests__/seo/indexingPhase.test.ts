@@ -99,15 +99,27 @@ describe('isPhaseIndexable', () => {
     expect(isPhaseIndexable({ roleSlug: 'rust-engineer', countryCode: 'US' })).toBe(false)
   })
 
-  it('unlocks salary pages for any role in Spain, and only there (owner, 2026-12-05)', () => {
+  it('unlocks salary pages for any role in a released batch: Spain by default (owner, 2026-12-05)', () => {
     setPhase('1')
-    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'seo-manager', countryCode: 'ES' })).toBe(true)
-    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'software-engineer', countryCode: 'es' })).toBe(true)
-    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: 'seo-manager', countryCode: 'FR' })).toBe(false)
-    expect(isPhaseIndexable({ pageType: 'salary-location', roleSlug: null, countryCode: 'ES' })).toBe(false)
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+    const salary = (countryCode: string, roleSlug: string | null, citySlug: string | null = null) =>
+      isPhaseIndexable({ pageType: 'salary-location', roleSlug, countryCode, citySlug })
+    expect(salary('ES', 'seo-manager')).toBe(true)
+    expect(salary('es', 'software-engineer', 'madrid')).toBe(true)
+    expect(salary('ES', 'seo-manager', 'madrid-area')).toBe(false) // only curated cities
+    expect(salary('FR', 'seo-manager')).toBe(false) // batch 2, not released
+    expect(salary('ES', null)).toBe(false)
+    expect(salary('ES', 'other')).toBe(false) // the catch-all role (was live as "Other Salary in Spain")
+    // Already indexable before the batches: Phase 1 role x Phase 1 country.
+    expect(salary('US', 'software-engineer')).toBe(true)
     // Other page types in Spain stay closed.
     expect(isPhaseIndexable({ roleSlug: 'seo-manager', countryCode: 'ES' })).toBe(false)
     expect(isPhaseIndexable({ pageType: 'country', countryCode: 'ES' })).toBe(false)
+
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '2'
+    expect(salary('FR', 'seo-manager')).toBe(true)
+    expect(salary('FR', 'seo-manager', 'paris')).toBe(false) // French city pages are batch 5
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
   })
 
   it('allows everything in phase 2+', () => {
