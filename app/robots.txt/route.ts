@@ -11,6 +11,7 @@ export const revalidate = 86400
 const SLOW_CRAWLERS = ['AhrefsBot', 'SemrushBot', 'MJ12bot', 'DotBot', 'PetalBot'] as const
 // AI answer engines (they send visitors): slowed, not blocked.
 const AI_ANSWER_CRAWLERS = ['PerplexityBot', 'OAI-SearchBot'] as const
+const AI_TRAINING_CRAWLERS = ['GPTBot', 'anthropic-ai', 'ClaudeBot'] as const
 // Crawlers that copy sites for datasets and resale and send no visitors. Honest ones obey this; the rest are met by
 // lib/security/scrapeGuard.ts (and, if it comes to it, a bot filter in front of the site).
 const SCRAPER_CRAWLERS = ['CCBot', 'Bytespider', 'Diffbot', 'ImagesiftBot', 'Omgilibot', 'Timpibot', 'DataForSeoBot', 'BLEXBot'] as const
@@ -49,16 +50,13 @@ export async function GET() {
     'Disallow: /ubaid93/',
     ...PRIVATE_PAGES,
     '',
-    'User-agent: GPTBot',
+    // AI training crawlers: allowed, without a delay. Their own group means they skip the `*` group, so its disallows
+    // are repeated: until 2026-12-05 they were not, and ClaudeBot opened /sign-in 234 times in one day (AiCrawlerHit).
+    ...AI_TRAINING_CRAWLERS.map((bot) => `User-agent: ${bot}`),
+    'Disallow: /search',
     'Disallow: /api/',
-    NO_PREVIEW_IMAGES,
-    '',
-    'User-agent: anthropic-ai',
-    'Disallow: /api/',
-    NO_PREVIEW_IMAGES,
-    '',
-    'User-agent: ClaudeBot',
-    'Disallow: /api/',
+    'Disallow: /ubaid93/',
+    ...PRIVATE_PAGES,
     NO_PREVIEW_IMAGES,
     '',
     // SEO-tool crawlers bring no visitors; a crowd of them right after a deploy (empty caches) ran the server out of

@@ -1,6 +1,6 @@
 import {
   detectAiCrawler,
-  isPreviewImagePath,
+  isImagePath,
   normalizeCrawlerPath,
   recordAiCrawlerHit,
   utcDay,
@@ -39,20 +39,27 @@ describe('normalizeCrawlerPath', () => {
   })
 })
 
-describe('isPreviewImagePath', () => {
+describe('isImagePath', () => {
   it('spots generated social preview images', () => {
-    expect(isPreviewImagePath('/job/senior-sales-executive-j-1885qhc/opengraph-image')).toBe(true)
-    expect(isPreviewImagePath('/jobs/software-engineer/opengraph-image')).toBe(true)
-    expect(isPreviewImagePath('/company/acme/twitter-image')).toBe(true)
-    expect(isPreviewImagePath('/job/x-j-1/opengraph-image-1a2b3c')).toBe(true)
+    expect(isImagePath('/job/senior-sales-executive-j-1885qhc/opengraph-image')).toBe(true)
+    expect(isImagePath('/jobs/software-engineer/opengraph-image')).toBe(true)
+    expect(isImagePath('/company/acme/twitter-image')).toBe(true)
+    expect(isImagePath('/job/x-j-1/opengraph-image-1a2b3c')).toBe(true)
+  })
+
+  it('spots company logos', () => {
+    expect(isImagePath('/logo/name/Terracon%20Consultants%2C%20Inc.')).toBe(true)
+    expect(isImagePath('/logo/domain/clark.de')).toBe(true)
   })
 
   it('leaves pages alone, including slugs that mention images', () => {
-    expect(isPreviewImagePath('/job/senior-sales-executive-j-1885qhc')).toBe(false)
-    expect(isPreviewImagePath('/job/opengraph-image-designer-j-abc')).toBe(false)
-    expect(isPreviewImagePath('/job/opengraph-image-designer')).toBe(false)
-    expect(isPreviewImagePath('/jobs')).toBe(false)
-    expect(isPreviewImagePath('/')).toBe(false)
+    expect(isImagePath('/job/senior-sales-executive-j-1885qhc')).toBe(false)
+    expect(isImagePath('/job/opengraph-image-designer-j-abc')).toBe(false)
+    expect(isImagePath('/job/opengraph-image-designer')).toBe(false)
+    expect(isImagePath('/jobs')).toBe(false)
+    expect(isImagePath('/')).toBe(false)
+    expect(isImagePath('/company/logo-labs')).toBe(false)
+    expect(isImagePath('/logos')).toBe(false)
   })
 })
 
