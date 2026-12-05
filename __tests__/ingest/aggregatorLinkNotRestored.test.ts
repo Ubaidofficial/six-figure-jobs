@@ -44,18 +44,35 @@ async function refresh(existing: Record<string, unknown>, over: Partial<ScrapedJ
 }
 
 describe('a cleared aggregator apply link is not written back on refresh', () => {
-  it('stays cleared when the source still sends the aggregator link', async () => {
-    const data = await refresh(stored(), { url: AGGREGATOR, applyUrl: AGGREGATOR })
-    expect(data.applyUrl ?? null).toBeNull()
-  })
-
   it('a cleared link is still filled by an employer link', async () => {
     const data = await refresh(stored(), { url: EMPLOYER, applyUrl: EMPLOYER })
     expect(data.applyUrl).toBe(EMPLOYER)
   })
 
-  it('a stored aggregator link is still cleared', async () => {
-    const data = await refresh(stored({ applyUrl: AGGREGATOR }), { url: AGGREGATOR, applyUrl: AGGREGATOR })
-    expect(data.applyUrl).toBeNull()
+  it('a stored employer link is kept when the source sends only the aggregator link', async () => {
+    const data = await refresh(stored({ applyUrl: EMPLOYER }), { url: AGGREGATOR, applyUrl: AGGREGATOR })
+    // Left out of the update (unchanged) or written as the same link.
+    expect([undefined, EMPLOYER]).toContain(data.applyUrl)
+  })
+})
+
+// A job with no apply link we can show is not listed (owner's decision, 2026-12-04): neither created nor refreshed
+// (a refresh would set isExpired back to false on one the self-heal expired).
+describe('a job with no usable apply link', () => {
+  it('is not refreshed when the source still sends only the aggregator link', async () => {
+    for (const existing of [stored(), stored({ applyUrl: AGGREGATOR }), stored({ isExpired: true })]) {
+      findFirst.mockResolvedValueOnce(existing)
+      update.mockClear()
+      const result = await ingestJob(input({ url: AGGREGATOR, applyUrl: AGGREGATOR }))
+      expect(result).toMatchObject({ status: 'skipped', reason: 'no-apply-link' })
+      expect(update).not.toHaveBeenCalled()
+    }
+  })
+
+  it('is not created', async () => {
+    findFirst.mockResolvedValue(null)
+    const result = await ingestJob(input({ url: AGGREGATOR, applyUrl: AGGREGATOR }))
+    findFirst.mockReset()
+    expect(result).toMatchObject({ status: 'skipped', reason: 'no-apply-link' })
   })
 })

@@ -232,6 +232,14 @@ export async function ingestJob(input: ScrapedJobInput): Promise<IngestResult> {
     const existing = await findExistingJob(input, company, dedupeKey, stableJobId)
     rememberExistingJob(input.existingJobCache, existing)
 
+    // A job with no apply link we can show is not listed (owner's decision, 2026-12-04): its page said "This listing has
+    // no application link right now". 2,198 of the 2,205 such live jobs had only an aggregator link (dice.com 1,744,
+    // wellfound.com, himalayas.app, builtin.com …), which cleanApplyUrlForSource drops. Neither created nor refreshed, so
+    // a refresh cannot bring back one the self-heal expired; a stored employer link still counts.
+    if (!cleanApplyUrlForSource(input.source, input.applyUrl, input.url) && !(existing && cleanApplyUrlForSource(existing.source, existing.applyUrl))) {
+      return { status: 'skipped', reason: 'no-apply-link', jobId: existing?.id, dedupeKey: existing?.dedupeKey ?? undefined }
+    }
+
     // 6. Decision logic
     if (!existing) {
       // No existing job - create new one

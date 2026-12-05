@@ -42,6 +42,17 @@ async function main() {
     if (!DRY) await prisma.job.update({ where: { id: j.id }, data: { applyUrl: cleaned, updatedAt: new Date() } })
   }
 
+  // 1b. A live job with no apply link is not listed (owner's decision, 2026-12-04): its page had no apply button. Most
+  //     are freehire jobs whose only link was an aggregator (dice.com, wellfound.com …) cleared in step 1 or by the
+  //     ingest, which no longer creates or refreshes such jobs, so they stay expired.
+  const noLink = await prisma.job.findMany({ where: { isExpired: false, OR: [{ applyUrl: null }, { applyUrl: '' }] }, select: { id: true, source: true } })
+  const noLinkBySource = new Map<string, number>()
+  for (const j of noLink) noLinkBySource.set(j.source, (noLinkBySource.get(j.source) ?? 0) + 1)
+  if (!DRY && noLink.length) {
+    await prisma.job.updateMany({ where: { id: { in: noLink.map((j) => j.id) }, OR: [{ applyUrl: null }, { applyUrl: '' }] }, data: { isExpired: true, updatedAt: new Date() } })
+  }
+  console.log(`[remediate] no apply link expired: ${noLink.length} (${[...noLinkBySource].map(([s, n]) => `${s} ${n}`).join(', ') || 'none'})`)
+
   // 2. Dedupe exact-apply-URL rows — keep the most complete, expire the rest.
   //    Descriptions are not loaded for every live job: all of them in one result passed what Prisma can hand to Node as
   //    one string ("Failed to convert rust `String` into napi `string`", 2026-11-25 22:50 UTC), and self-heal stopped.

@@ -36,7 +36,10 @@ async function main() {
     await prisma.$transaction(
       async (tx) => {
         await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
-        const rows = await tx.job.findMany({ where: buildWhere({}), select: { source: true, applyUrl: true, createdAt: true } })
+        const rows = await tx.job.findMany({
+          where: buildWhere({}),
+          select: { source: true, applyUrl: true, url: true, createdAt: true, shortId: true, company: true },
+        })
         const bySource = new Map<string, Map<string, number>>()
         const freehire = { before: new Map<string, number>(), after: new Map<string, number>() }
         const marked = new Map<string, boolean>()
@@ -60,6 +63,14 @@ async function main() {
           const total = [...m.values()].reduce((a, b) => a + b, 0)
           out.push(`- ${source} (${total}): ${top(m, 5).map(([s, n]) => `${s} ${n}`).join(', ')}`)
         }
+        // Listed jobs whose page shows no apply button: where the source's own link (`url`) went, and whether that link
+        // is one our aggregator list drops (cleanApplyUrlForSource), to tell a dropped link from one never given.
+        const noLink = rows.filter((r) => !r.applyUrl)
+        const byUrlSite = new Map<string, number>()
+        for (const r of noLink) count(byUrlSite, `${r.source} -> ${siteOf(r.url)}${r.url && isAggregatorApplyUrl(r.url, r.source) ? ' (aggregator, dropped)' : ''}`)
+        out.push('', `### Listed jobs with no apply link: ${noLink.length}, by source and where their stored url leads`, '')
+        out.push(...top(byUrlSite, 30).map(([k, n]) => `- ${k}: ${n}`), '', 'Ten of them:', '')
+        out.push(...noLink.slice(0, 10).map((r) => `- ${r.shortId ?? '?'} · ${r.company} · ${r.source} · ${r.url ?? '(no url)'}`))
       },
       { timeout: 120_000 },
     )
