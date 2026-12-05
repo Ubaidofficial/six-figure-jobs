@@ -20,10 +20,18 @@ import { PAY_REPORT, PAY_REPORT_EDITIONS, editionPath } from '../research/payRep
 import { getAllCanonicalSlugs, getTier1Slugs, isTier1Role } from '../roles/canonicalSlugs'
 import { looksLikeIdName } from '../companies/repairCompanyName'
 import { locationGuideQuery } from '../salary/locationGuide'
-import { countryCodeToSlug } from './countrySlug'
+import { normalizeCountryCode } from '../location/country'
+import { salaryCountrySlug } from './countrySlug'
 import { isCityPageIndexable, isRemoteRolePageIndexable, isSalaryRoleLocationPageIndexable } from './indexabilityGates'
 import { PHASE_1_ROLE_SLUGS, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
-import { SALARY_LOCATION_BATCHES, getReleasedSalaryLocationBatch, isCuratedCity, isSalaryLocationRole } from './salaryLocationBatches'
+import {
+  OTHER_COUNTRIES,
+  SALARY_LOCATION_BATCHES,
+  getReleasedSalaryLocationBatch,
+  isCuratedCity,
+  isNamedSalaryLocationCountry,
+  isSalaryLocationRole,
+} from './salaryLocationBatches'
 import { memoAsync } from '../cache/memo'
 import { CITY_TARGETS, LEVEL_TARGETS, SKILL_TARGETS } from './pseoTargets'
 import {
@@ -118,26 +126,50 @@ export async function collectSalaryLocationBatchEntries(batch: number, now: numb
     for (const key of keys) {
       const [code, part] = key.split(':')
       const city = part === 'cities'
-      const pages = await salaryLocationPagesForCountry(code, countryCodeToSlug(code) ?? code.toLowerCase())
-      // "/salary/<role>/<country>" splits into 4 parts, a city page into 5, a city hub is "/salary/city/<city>"; city
-      // pages and hubs go with the country's city batch, and only curated cities are released.
-      entries.push(
-        ...pages.filter((e) => {
-          const parts = e.path.split('/')
-          const citySlug = parts[2] === 'city' ? parts[3] : parts[4]
-          return city ? !!citySlug && isCuratedCity(code, citySlug) : !citySlug
-        }),
-      )
+      const codes = code === OTHER_COUNTRIES ? await otherSalaryCountries() : [code]
+      for (const cc of codes) {
+        const slug = salaryCountrySlug(cc)
+        if (!slug) continue
+        const pages = await salaryLocationPagesForCountry(cc, slug)
+        // "/salary/<role>/<country>" splits into 4 parts, a city page into 5; the hubs are "/salary/country/<country>"
+        // and "/salary/city/<city>". City pages and city hubs go with the country's city batch, and only curated cities
+        // are released; the country hub goes with its country pages.
+        entries.push(
+          ...pages.filter((e) => {
+            const parts = e.path.split('/')
+            const citySlug = parts[2] === 'city' ? parts[3] : parts[2] === 'country' ? undefined : parts[4]
+            return city ? !!citySlug && isCuratedCity(cc, citySlug) : !citySlug
+          }),
+        )
+      }
     }
     return entries
   })
 }
 
+/** The `*` countries of the salary batches: the 100 with the most listed jobs among those no batch names. */
+export async function otherSalaryCountries(): Promise<string[]> {
+  const byCountry = await prisma.job.groupBy({
+    by: ['countryCode'],
+    where: buildWhere({ page: 1, pageSize: 1 }),
+    _count: { _all: true },
+  })
+  return byCountry
+    .flatMap((g) => {
+      const cc = normalizeCountryCode(g.countryCode)
+      return cc && !isNamedSalaryLocationCountry(cc) && salaryCountrySlug(cc) ? [{ cc, n: g._count._all }] : []
+    })
+    .sort((a, b) => b.n - a.n || a.cc.localeCompare(b.cc))
+    .slice(0, 100)
+    .map((g) => g.cc)
+}
+
 /**
  * Every /salary/<role>/<countrySlug>[/<city>] page of one country that clears its listing gate, released or not (the
  * caller applies the release rules; scripts/auditSalaryLocationPages.ts counts them all). A city page is listed only
- * with its country page, which always has at least as many listings. Then the city hubs, /salary/city/<city>, of the
- * country's curated cities (the only ones that have one), counted over every role as the hub page counts them.
+ * with its country page, which always has at least as many listings. Then the country hub, /salary/country/<country>,
+ * and the city hubs, /salary/city/<city>, of the country's curated cities (the only ones that have one), counted over
+ * every role as the hub pages count them.
  */
 export async function salaryLocationPagesForCountry(countryCode: string, countrySlug: string): Promise<SitemapEntry[]> {
   const entries: SitemapEntry[] = []
@@ -174,6 +206,14 @@ export async function salaryLocationPagesForCountry(countryCode: string, country
       if (isSalaryRoleLocationPageIndexable(city.count)) entries.push({ path: `${path}/${citySlug}`, lastmod: city.latest })
     }
   }
+  // The country hub, /salary/country/<country>: every role together, as the page counts them.
+  const all = { count: 0, latest: null as Date | null }
+  for (const g of groups) {
+    all.count += g._count._all
+    const at = g._max.createdAt
+    if (at && (!all.latest || at > all.latest)) all.latest = at
+  }
+  if (isSalaryRoleLocationPageIndexable(all.count)) entries.push({ path: `/salary/country/${countrySlug}`, lastmod: all.latest })
   const hubs = new Map<string, { count: number; latest: Date | null }>()
   for (const g of groups) {
     if (!g.citySlug || !isCuratedCity(countryCode, g.citySlug)) continue

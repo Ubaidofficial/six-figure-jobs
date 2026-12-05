@@ -43,6 +43,7 @@ import {
   getMinimumSalaryRejection,
   warnMinimumSalaryRejected,
 } from '../jobs/salaryPublicationGate'
+import { recordPayObservation } from '../salary/payObservations'
 import { notifyJobInsertedForIndexing } from '../jobs/indexingNotifications'
 import { enqueueJobIndexingUpdate } from '../jobs/indexingQueue'
 import {
@@ -381,6 +382,25 @@ async function createNewJob(
   const salaryData = processSalary(input)
   const salaryGateRejection = getSalaryGateRejection(salaryData, input)
   if (salaryGateRejection) {
+    // Not listed, but its pay is kept for the salary pages' "all posted pay" figures (lib/salary/payObservations.ts).
+    if (!isIngestDryRun()) {
+      const location = processLocation(input)
+      await recordPayObservation({
+        rejection: salaryGateRejection,
+        source: input.source,
+        externalId: input.externalId,
+        companyId: company.id,
+        title: input.title,
+        roleSlug: normalizeRole(input.title).roleSlug || null,
+        countryCode: location.countryCode ?? null,
+        citySlug: location.citySlug ?? null,
+        currency: salaryData.currency ?? salaryData.salaryCurrency,
+        interval: salaryData.salaryInterval,
+        minAnnual: salaryData.minAnnual,
+        maxAnnual: salaryData.maxAnnual,
+        experienceLevel: inferExperienceLevelFromTitle(input.title),
+      })
+    }
     return { status: 'skipped', reason: salaryGateRejection, dedupeKey }
   }
   if (salaryData.salaryValidated !== true) {

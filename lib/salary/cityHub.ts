@@ -1,6 +1,7 @@
 // lib/salary/cityHub.ts
 //
-// The numbers and words behind /salary/city/<city> ("salaries in Madrid"): every live listing in the city that pays the
+// The numbers and words behind /salary/city/<city> ("salaries in Madrid") and /salary/country/<country> ("salaries in
+// Spain", 2026-12-05, citySlug null): every live listing in the city (or country) that pays the
 // local six-figure floor, all roles together, from the same filter as the role pages for that city (buildWhere with the
 // country's currency and local floor), so the hub and /salary/<role>/<country>/<city> count the same listings. Like those
 // pages, it describes the top of the market, not the average, and says so. Owner's request, 2026-12-05: "now do the city
@@ -16,6 +17,7 @@ import { slugToLabel } from '../roles/slugMatcher'
 import { isSalaryLocationRole } from '../seo/salaryLocationBatches'
 import { MIN_LOCATION_LISTINGS, groupMedians, summarizeLocationGuide, type GroupSalary, type LocationRow, type LocationSalaryGuide } from './locationGuide'
 import { salaryMidpoint } from '../jobs/salarySnapshot'
+import { OBSERVATION_WINDOW_DAYS, describeAllPay, type AllPayFigures } from './payObservations'
 import { formatPay, levelLabel } from './roleGuideContent'
 
 const MAX_ROLE_ROWS = 20
@@ -28,9 +30,9 @@ export type CitySalaryHub = {
   roles: GroupSalary[]
 }
 
-/** The filter of the hub: the city, its country's currency and local pay floor, every role. */
-export function cityHubQuery(citySlug: string, countryCode: string) {
-  return { citySlug, countryCode, minAnnual: 100_000, isHundredKLocal: true }
+/** The filter of the hub: the city (none for a country hub), its country's currency and local pay floor, every role. */
+export function cityHubQuery(citySlug: string | null, countryCode: string) {
+  return { citySlug: citySlug ?? undefined, countryCode, minAnnual: 100_000, isHundredKLocal: true }
 }
 
 /** Pure: the city's listings (all in `currency`) to the hub. */
@@ -47,7 +49,8 @@ export function summarizeCityHub(rows: CityHubRow[], currency: string): CitySala
   return { guide, roles }
 }
 
-type TextArgs = { city: string; place: string; bandLabel: string; hub: CitySalaryHub }
+/** allPay: the "all posted pay" figures (lib/salary/payObservations.ts), when there are enough postings. */
+type TextArgs = { city: string; place: string; bandLabel: string; hub: CitySalaryHub; allPay?: AllPayFigures | null }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -74,7 +77,7 @@ export function buildCityHubMetaDescription({ city, bandLabel, hub }: TextArgs):
   return `Salaries in ${city}: ${formatPay(f.median, guide.currency)} median from ${plural(guide.count, 'live listing')} paying ${bandLabel}.${names ? ` By role (${names}), level and company.` : ' By level and company.'}`
 }
 
-export function buildCityHubFaq({ city, place, bandLabel, hub }: TextArgs): Array<{ q: string; a: string }> {
+export function buildCityHubFaq({ city, place, bandLabel, hub, allPay }: TextArgs): Array<{ q: string; a: string }> {
   const { guide, roles } = hub
   const f = guide.figures
   const c = guide.currency
@@ -89,7 +92,9 @@ export function buildCityHubFaq({ city, place, bandLabel, hub }: TextArgs): Arra
 
   faq.push({
     q: `Is this the average salary in ${city}?`,
-    a: `No. We only list jobs that pay ${bandLabel} or more, so these figures describe the best-paid roles in ${city}, not the average salary there, which is lower. Use them to see which roles and employers pay at the top of the market.`,
+    a: allPay
+      ? `The figures above are from the jobs we list, which pay ${bandLabel} or more: the top of the market. ${describeAllPay({ subject: 'job postings', place: `in ${city}`, bandLabel, figures: allPay, currency: c })} Only postings that state their pay are counted, so it is an estimate of the market, not of every salary in ${city}.`
+      : `No. We only list jobs that pay ${bandLabel} or more, so these figures describe the best-paid roles in ${city}, not the average salary there, which is lower. Use them to see which roles and employers pay at the top of the market.`,
   })
 
   if (roles.length >= 2) {
@@ -119,13 +124,13 @@ export function buildCityHubFaq({ city, place, bandLabel, hub }: TextArgs): Arra
 
   faq.push({
     q: 'Where do these figures come from?',
-    a: `From the pay ranges employers publish in live job listings tagged for ${place}, in ${c}. No surveys or estimates. Listings are refreshed daily and removed when they close.`,
+    a: `From the pay ranges employers publish in live job listings tagged for ${place}, in ${c}${allPay ? `; the average also counts the postings below ${bandLabel.replace(/\+/g, '')} seen in the last ${OBSERVATION_WINDOW_DAYS} days, which we do not list` : ''}. No surveys or estimates. Listings are refreshed daily and removed when they close.`,
   })
 
   return faq
 }
 
-export function loadCitySalaryHub(citySlug: string, countryCode: string, currency: string): Promise<CitySalaryHub> {
+export function loadCitySalaryHub(citySlug: string | null, countryCode: string, currency: string): Promise<CitySalaryHub> {
   return memoAsync(stableKey('city-salary-hub', citySlug, countryCode), 10 * 60 * 1000, async () => {
     const jobs = await prisma.job.findMany({
       where: buildWhere({ ...cityHubQuery(citySlug, countryCode), page: 1, pageSize: 1 }),

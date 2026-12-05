@@ -9,8 +9,9 @@
 import { appendFileSync } from 'node:fs'
 
 import { countryName } from '../lib/location/country'
-import { countryCodeToSlug } from '../lib/seo/countrySlug'
+import { salaryCountrySlug } from '../lib/seo/countrySlug'
 import { getSalaryLocationBatch, isCuratedCity } from '../lib/seo/salaryLocationBatches'
+import { OBSERVATION_WINDOW_DAYS } from '../lib/salary/payObservations'
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
@@ -25,22 +26,34 @@ async function main() {
       where: buildWhere({ page: 1, pageSize: 1 }),
       _count: { _all: true },
     })
+    // Postings below the floor kept for the "all posted pay" figures (lib/salary/payObservations.ts), per country.
+    const observed = new Map<string, number>()
+    try {
+      const since = new Date(Date.now() - OBSERVATION_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+      for (const g of await prisma.payObservation.groupBy({ by: ['countryCode'], where: { lastSeenAt: { gte: since } }, _count: { _all: true } })) {
+        if (g.countryCode) observed.set(g.countryCode, g._count._all)
+      }
+    } catch (error) {
+      out.push(`PayObservation not readable (migration not applied?): ${(error as Error).message.split('\n')[0]}`, '')
+    }
     const countries = byCountry
       .filter((c): c is typeof c & { countryCode: string } => !!c.countryCode)
       .sort((a, b) => b._count._all - a._count._all)
       .slice(0, top)
-    out.push('| # | Country | Live jobs | Slug | Listings at local floor | Country pages (batch) | City pages | Curated city pages (batch) | City hubs | Top cities (pages) |')
-    out.push('|---|---|---|---|---|---|---|---|---|---|')
+    out.push(`| # | Country | Live jobs | Slug | Listings at local floor | Country pages (batch) | Country hub | City pages | Curated city pages (batch) | City hubs | Below-floor postings (${OBSERVATION_WINDOW_DAYS} d) | Top cities (pages) |`)
+    out.push('|---|---|---|---|---|---|---|---|---|---|---|---|')
     let totalCountry = 0
     let totalCity = 0
     let totalCurated = 0
     let totalHubs = 0
+    let totalCountryHubs = 0
     for (const [i, c] of countries.entries()) {
       const code = c.countryCode.toUpperCase()
-      const slug = countryCodeToSlug(code)
+      const slug = salaryCountrySlug(code)
       const pages = await salaryLocationPagesForCountry(code, slug ?? code.toLowerCase())
       const hubs = pages.filter((p) => p.path.startsWith('/salary/city/'))
-      const countryPages = pages.filter((p) => p.path.split('/').length === 4 && !p.path.startsWith('/salary/city/'))
+      const countryHub = pages.some((p) => p.path.startsWith('/salary/country/'))
+      const countryPages = pages.filter((p) => p.path.split('/').length === 4 && !/^\/salary\/(city|country)\//.test(p.path))
       const cityPages = pages.filter((p) => p.path.split('/').length === 5)
       const curated = cityPages.filter((p) => isCuratedCity(code, p.path.split('/')[4])).length
       const batch = (city: boolean) => getSalaryLocationBatch(code, city) ?? '-'
@@ -54,11 +67,12 @@ async function main() {
       totalCity += cityPages.length
       totalCurated += curated
       totalHubs += hubs.length
+      if (countryHub) totalCountryHubs++
       out.push(
-        `| ${i + 1} | ${countryName(code) ?? code} (${code}) | ${c._count._all} | ${slug ?? '(none)'} | ${floorListings} | ${countryPages.length} (${batch(false)}) | ${cityPages.length} | ${curated} (${batch(true)}) | ${hubs.map((h) => h.path.split('/')[3]).join(', ')} | ${topCities.join(', ')} |`,
+        `| ${i + 1} | ${countryName(code) ?? code} (${code}) | ${c._count._all} | ${slug ?? '(none)'} | ${floorListings} | ${countryPages.length} (${batch(false)}) | ${countryHub ? 'yes' : '-'} | ${cityPages.length} | ${curated} (${batch(true)}) | ${hubs.map((h) => h.path.split('/')[3]).join(', ')} | ${observed.get(code) ?? 0} | ${topCities.join(', ')} |`,
       )
     }
-    out.push('', `Total: ${totalCountry} country pages and ${totalCity} city pages (${totalCurated} in curated cities) and ${totalHubs} city hubs across ${countries.length} countries.`)
+    out.push('', `Total: ${totalCountry} country pages and ${totalCity} city pages (${totalCurated} in curated cities) and ${totalCountryHubs} country hubs and ${totalHubs} city hubs across ${countries.length} countries.`)
   } finally {
     await prisma.$disconnect()
   }

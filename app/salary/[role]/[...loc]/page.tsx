@@ -11,7 +11,7 @@ import type { Job } from '@prisma/client'
 import { SITE_NAME, getSiteUrl, defaultOgImages } from '../../../../lib/seo/site'
 import { fitTitle, flagged, titleDateTag } from '../../../../lib/seo/metaText'
 import { buildItemListJsonLd } from '../../../../lib/seo/itemListJsonLd'
-import { countryCodeToSlug, countrySlugToCode } from '../../../../lib/seo/countrySlug'
+import { salaryCountrySlug, salaryCountrySlugToCode } from '../../../../lib/seo/countrySlug'
 import { isCanonicalSlug } from '../../../../lib/roles/canonicalSlugs'
 import { findBestMatchingRole, slugToLabel } from '../../../../lib/roles/slugMatcher'
 import { isSalaryRoleLocationPageIndexable } from '../../../../lib/seo/indexabilityGates'
@@ -21,6 +21,7 @@ import { inferCurrencyFromCountryCode } from '../../../../lib/normalizers/salary
 import { countryName, normalizeCountryCode } from '../../../../lib/location/country'
 import { loadLocationSalaryGuide, locationGuideQuery, type LocationSalaryGuide } from '../../../../lib/salary/locationGuide'
 import { buildLocationAnswer, buildLocationFaq, buildLocationMetaDescription, withArticle } from '../../../../lib/salary/locationGuideContent'
+import { OBSERVATION_WINDOW_DAYS, describeAllPay, loadBelowFloorPay, summarizeAllPay, type AllPayFigures } from '../../../../lib/salary/payObservations'
 import { formatGuideDate, formatPay, levelLabel } from '../../../../lib/salary/roleGuideContent'
 import { DataTable } from '@/components/salary/RoleSalaryGuide'
 import { PageHero, PageSection, PageStatGrid } from '@/components/seo/PageChrome'
@@ -97,14 +98,16 @@ function normalizeLocationSegments(loc: string[]): {
     .toLowerCase()
   if (!rawCountry) return null
 
-  // A two-letter segment must be a real ISO code: "zz" used to render a noindex "Salary in ZZ" page with 200, not a 404.
+  // A code ("es", "in") or a salary slug ("spain", "india"); the code redirects to the slug (salaryCountrySlug), so every
+  // country with listings has its page by name (2026-12-05). A code must be a real ISO code: "zz" used to render a
+  // noindex "Salary in ZZ" page with 200, not a 404.
   const countryCode =
     rawCountry.length === 2
       ? normalizeCountryCode(rawCountry)
-      : countrySlugToCode(rawCountry)
+      : salaryCountrySlugToCode(rawCountry)
   if (!countryCode) return null
 
-  const countrySlug = countryCodeToSlug(countryCode) ?? rawCountry
+  const countrySlug = salaryCountrySlug(countryCode) ?? rawCountry
 
   const rawCity = loc[1]
     ? String(loc[1]).trim().toLowerCase()
@@ -178,6 +181,8 @@ type LocationContext = {
   guide: LocationSalaryGuide
   /** The country page's guide (its cities), for the links between a country and its cities. */
   countryGuide: LocationSalaryGuide
+  /** "All posted pay" figures (lib/salary/payObservations.ts); default band only, null until there are enough postings. */
+  allPay: AllPayFigures | null
 }
 
 async function loadContext(
@@ -192,9 +197,10 @@ async function loadContext(
   const bandSlug = typeof sp.band === 'string' && BAND_MAP[sp.band] ? sp.band : undefined
   const minAnnual = bandSlug ? BAND_MAP[bandSlug] : 100_000
   const currency = inferCurrencyFromCountryCode(countryCode) ?? 'USD'
-  const [guide, countryGuide] = await Promise.all([
+  const [guide, countryGuide, belowFloor] = await Promise.all([
     loadLocationSalaryGuide(roleSlug, countryCode, citySlug, minAnnual, currency),
     citySlug ? loadLocationSalaryGuide(roleSlug, countryCode, null, minAnnual, currency) : null,
+    bandSlug ? [] : loadBelowFloorPay({ roleSlug, countryCode, citySlug, currency }),
   ])
   const cityLabel = citySlug
     ? ((countryGuide ?? guide).cities.find((c) => c.slug === citySlug)?.name ?? slugToLabel(citySlug))
@@ -215,6 +221,7 @@ async function loadContext(
     currency,
     guide,
     countryGuide: countryGuide ?? guide,
+    allPay: bandSlug ? null : summarizeAllPay(guide.values, belowFloor),
   }
 }
 
@@ -245,7 +252,15 @@ export async function generateMetadata({
   // "SEO Manager Salary in 🇪🇸 Spain: €95k Median (€80k+ jobs)": the search ("<role> salary in <place>") and the answer first.
   const flaggedPlace = flagged(place, ctx.countryCode)
   const median = guide.figures ? `${formatPay(guide.figures.median, ctx.currency).replace(/,000$/, 'k')} Median` : null
+  // With the "all posted pay" figures, the average leads ("average <role> salary <place>").
+  const average = ctx.allPay ? formatPay(ctx.allPay.mean, ctx.currency).replace(/,000$/, 'k') : null
   const title = fitTitle([
+    ...(average
+      ? [
+          `Average ${roleName} Salary in ${flaggedPlace}: ${average} ${titleDateTag()}`,
+          `Average ${roleName} Salary in ${flaggedPlace}: ${average}`,
+        ]
+      : []),
     ...(median
       ? [
           `${roleName} Salary in ${flaggedPlace}: ${median} (${bandLabel} jobs) ${titleDateTag()}`,
@@ -260,7 +275,9 @@ export async function generateMetadata({
   ])
   // The band is a view of the same page, as on /salary/[role]: one canonical per role and place.
   const canonical = `${SITE_URL}${ctx.basePath}`
-  const description = buildLocationMetaDescription({ roleName, place, bandLabel, guide })
+  const description = ctx.allPay
+    ? `Average ${roleName} salary in ${place}: ${formatPay(ctx.allPay.mean, ctx.currency)} across ${ctx.allPay.count.toLocaleString('en-US')} postings with stated pay; ${bandLabel} jobs by level, city and company.`
+    : buildLocationMetaDescription({ roleName, place, bandLabel, guide })
 
   const allowIndex =
     !ctx.bandSlug &&
@@ -328,7 +345,9 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
   })
 
   const f = guide.figures
-  const args = { roleName, place, bandLabel, guide }
+  const allPay = ctx.allPay
+  const floor = bandLabel.replace(/\+/g, '') // "€80k+" -> "below €80k"
+  const args = { roleName, place, bandLabel, guide, allPay }
   const answer = buildLocationAnswer(args)
   const faq = buildLocationFaq(args)
   const countryPath = `/salary/${roleSlug}/${ctx.countrySlug}`
@@ -408,17 +427,22 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
         description={answer}
         helper={
           <>
-            These are listings paying {bandLabel} or more, so they show the top of the {roleName} market in {place}, not the
-            average.{guide.asOf ? ` Latest listing update: ${formatGuideDate(guide.asOf)}.` : ''}
+            {allPay
+              ? `${describeAllPay({ subject: `${roleName} postings`, place: `in ${place}`, bandLabel, figures: allPay, currency: c })} The figures below cover the jobs we list, which pay ${bandLabel} or more.`
+              : `These are listings paying ${bandLabel} or more, so they show the top of the ${roleName} market in ${place}, not the average.`}
+            {guide.asOf ? ` Latest listing update: ${formatGuideDate(guide.asOf)}.` : ''}
           </>
         }
       >
         <PageStatGrid
           items={[
-            { label: 'Median salary', value: f ? `${formatPay(f.median, c)}/yr` : 'Not enough data yet', hint: `Midpoint of each listing's range, ${c}.` },
+            ...(allPay
+              ? [{ label: 'Average salary, all posted pay', value: `${formatPay(allPay.mean, c)}/yr`, hint: `${allPay.count.toLocaleString('en-US')} postings with stated pay, ${c}.` }]
+              : []),
+            { label: allPay ? `Median salary, ${bandLabel} jobs` : 'Median salary', value: f ? `${formatPay(f.median, c)}/yr` : 'Not enough data yet', hint: `Midpoint of each listing's range, ${c}.` },
             { label: 'Middle half', value: f ? `${formatPay(f.p25, c)}–${formatPay(f.p75, c)}` : 'Not enough data yet', hint: '25th to 75th percentile.' },
             { label: 'Live listings', value: guide.count.toLocaleString('en-US'), hint: `Paying ${bandLabel}, with published pay.` },
-            { label: 'Salary band', value: bandLabel },
+            ...(allPay ? [] : [{ label: 'Salary band', value: bandLabel }]),
           ]}
         />
       </PageHero>
@@ -440,6 +464,26 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
           ))}
         </div>
       </PageSection>
+
+      {allPay ? (
+        <PageSection
+          title={`Average ${roleName} salary in ${place}`}
+          description={`Every ${roleName} posting in ${place} with stated yearly pay in ${c} that we saw in the last ${OBSERVATION_WINDOW_DAYS} days: the ${bandLabel} jobs we list and the postings below ${floor}, which we do not list. Each counts once, at the midpoint of its range.`}
+        >
+          <DataTable
+            caption={`${roleName} annual pay across all postings with stated pay in ${place}, ${c}`}
+            head={['Measure', `Annual pay (${c})`]}
+            rows={[
+              ['Average (mean)', formatPay(allPay.mean, c)],
+              ['25th percentile', formatPay(allPay.p25, c)],
+              ['Median', formatPay(allPay.median, c)],
+              ['75th percentile', formatPay(allPay.p75, c)],
+              ['Postings counted', allPay.count.toLocaleString('en-US')],
+              [`Of them, below ${floor}`, allPay.below.toLocaleString('en-US')],
+            ]}
+          />
+        </PageSection>
+      ) : null}
 
       {f ? (
         <PageSection
@@ -574,6 +618,11 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
             </li>
           ))}
           {/* The city salary hubs (all roles) of this page's city, or of the country's listed cities. */}
+          <li>
+            <Link href={`/salary/country/${ctx.countrySlug}`} className="inline-flex rounded-full border border-border px-3 py-1.5 hover:border-foreground/40">
+              Salaries in {ctx.countryLabel}, all roles
+            </Link>
+          </li>
           {(citySlug ? [{ slug: citySlug, name: place.split(',')[0] }] : guide.cities)
             .filter((city) => isCuratedCity(countryCode, city.slug))
             .map((city) => (
@@ -591,8 +640,10 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
           Every figure comes from the pay range an employer published in a live job listing tagged for {place}, paid in {c}{' '}
           and at least {bandLabel} a year; remote and hybrid roles tagged for this market are included. Each listing counts
           once, at the midpoint of its range, and the median is the middle value, not an average. A median needs at least 5
-          listings. Listings are refreshed daily and removed when they close, so the figures move with the market. We do not
-          use surveys or modelled estimates.
+          listings. Listings are refreshed daily and removed when they close, so the figures move with the market. The average
+          (all posted pay) also counts the postings below {floor} that we saw in the last {OBSERVATION_WINDOW_DAYS} days,
+          which we do not list, and appears once there are at least 10 postings, 3 of them below {floor}. We do not use
+          surveys or modelled estimates.
         </p>
       </PageSection>
     </main>

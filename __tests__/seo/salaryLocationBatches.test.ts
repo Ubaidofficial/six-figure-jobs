@@ -6,7 +6,7 @@ import {
   getSalaryLocationBatch,
   isSalaryLocationReleased,
 } from '../../lib/seo/salaryLocationBatches'
-import { countryCodeToSlug } from '../../lib/seo/countrySlug'
+import { countryCodeToSlug, salaryCountrySlug, salaryCountrySlugToCode } from '../../lib/seo/countrySlug'
 
 describe('salary location batches', () => {
   afterEach(() => {
@@ -29,10 +29,19 @@ describe('salary location batches', () => {
       expect(seen.has(key)).toBe(false)
       seen.add(key)
       const [code, part] = key.split(':')
-      expect(countryCodeToSlug(code)).toBeTruthy() // a released page needs a country URL slug
+      if (code === '*') continue
+      expect(countryCodeToSlug(code)).toBeTruthy() // a named country keeps the site's own URL slug
       if (part === 'cities') expect(getSalaryLocationBatch(code, true)!).toBeGreaterThanOrEqual(getSalaryLocationBatch(code, false)!)
     }
-    expect(getSalaryLocationBatch('IN', false)).toBeNull()
+    // Every other country: batch 7 for its country pages, 8 for its cities, under its English name.
+    expect(getSalaryLocationBatch('IN', false)).toBe(7)
+    expect(getSalaryLocationBatch('in', true)).toBe(8)
+    expect(salaryCountrySlug('IN')).toBe('india')
+    expect(salaryCountrySlug('CZ')).toBe('czech-republic')
+    expect(salaryCountrySlugToCode('india')).toBe('IN')
+    expect(salaryCountrySlug('ES')).toBe('spain') // the site's slug wins
+    expect(getSalaryLocationBatch('XX', false)).toBeNull() // not a country
+    expect(getSalaryLocationBatch('', false)).toBeNull()
   })
 
   it('follows the manual batch or the schedule, whichever is further, within the batch count', () => {
