@@ -16,6 +16,7 @@ import { isCanonicalSlug } from '../../../../lib/roles/canonicalSlugs'
 import { findBestMatchingRole, slugToLabel } from '../../../../lib/roles/slugMatcher'
 import { isSalaryRoleLocationPageIndexable } from '../../../../lib/seo/indexabilityGates'
 import { isPhaseIndexable } from '../../../../lib/seo/indexingPhase'
+import { isCuratedCity } from '../../../../lib/seo/salaryLocationBatches'
 import { inferCurrencyFromCountryCode } from '../../../../lib/normalizers/salary'
 import { countryName } from '../../../../lib/location/country'
 import { loadLocationSalaryGuide, locationGuideQuery, type LocationSalaryGuide } from '../../../../lib/salary/locationGuide'
@@ -571,6 +572,16 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
               </Link>
             </li>
           ))}
+          {/* The city salary hubs (all roles) of this page's city, or of the country's listed cities. */}
+          {(citySlug ? [{ slug: citySlug, name: place.split(',')[0] }] : guide.cities)
+            .filter((city) => isCuratedCity(countryCode, city.slug))
+            .map((city) => (
+              <li key={`hub-${city.slug}`}>
+                <Link href={`/salary/city/${city.slug}`} className="inline-flex rounded-full border border-border px-3 py-1.5 hover:border-foreground/40">
+                  Salaries in {city.name}, all roles
+                </Link>
+              </li>
+            ))}
         </ul>
       </PageSection>
 
