@@ -8,7 +8,7 @@
 
 import { appendFileSync } from 'node:fs'
 
-import { AI_CRAWLERS } from '../lib/analytics/aiCrawlerHits'
+import { AI_CRAWLERS, isPreviewImagePath } from '../lib/analytics/aiCrawlerHits'
 
 type Row = { day: Date; bot: string; path: string; hits: number; goneHits: number }
 
@@ -48,6 +48,9 @@ async function main() {
   } finally {
     await prisma.$disconnect()
   }
+
+  // Social preview images were counted until 2026-12-05; they are not page reads.
+  rows = rows.filter((r) => !isPreviewImagePath(r.path))
 
   if (rows.length > 0) {
     const kindOf = new Map<string, string>(AI_CRAWLERS.map((c) => [c.name, c.kind]))
