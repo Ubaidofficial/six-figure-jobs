@@ -158,6 +158,37 @@ export function buildHomeDescription(totalJobs: number, totalCompanies: number):
   )
 }
 
+/**
+ * Count-first title test (owner's request, 2026-12-05, after remjobs.works reported that the pages ChatGPT cites lead
+ * with the number of open jobs): these role hubs lead their title with the live count ("194 Machine Learning Engineer
+ * Jobs Paying $100k+ [Dec 2026]"); COUNT_FIRST_TITLE_CONTROL_ROLES, chosen with similar Search Console impressions,
+ * keep the usual title. Judged in SEOConsole (Google clicks and AI-assistant sessions) and with the AI crawler counts
+ * (`database audit`); remove or widen once it has a result.
+ */
+export const COUNT_FIRST_TITLE_ROLES = new Set([
+  'senior-frontend-engineer',
+  'machine-learning-engineer',
+  'backend-engineer',
+  'full-stack-engineer',
+  'software-engineer',
+])
+export const COUNT_FIRST_TITLE_CONTROL_ROLES = [
+  'senior-software-engineer',
+  'devops-engineer',
+  'data-engineer',
+  'frontend-engineer',
+  'data-scientist',
+] as const
+/** Below this many open jobs the title keeps its usual form ("3 … Jobs" reads as an empty page). */
+export const COUNT_FIRST_TITLE_MIN_JOBS = 10
+
+/** Role hub title (/jobs/[role]): "Software Engineer Jobs Paying $100k+ [Dec 2026]", count first for the test group. */
+export function buildRoleTitle(roleSlug: string, roleTitle: string, total: number): string {
+  const countFirst = COUNT_FIRST_TITLE_ROLES.has(roleSlug) && total >= COUNT_FIRST_TITLE_MIN_JOBS
+  const topic = countFirst ? `${total.toLocaleString('en-US')} ${roleTitle} Jobs` : `${roleTitle} Jobs`
+  return buildListingTitle({ topic, qualifier: 'Paying $100k+' })
+}
+
 /** Role listing description (/jobs/[role]). `avgUsd` is the average of the page's own USD salary data. */
 export function buildRoleDescription(roleTitle: string, total: number, avgUsd: number | null): string {
   if (total <= 0) {

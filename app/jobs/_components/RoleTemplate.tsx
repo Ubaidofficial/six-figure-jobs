@@ -28,7 +28,7 @@ import { LISTING_REMOTE_REGIONS, normalizeRemoteRegionSlug } from '@/lib/jobs/re
 import { withRuntimeFallback } from '@/lib/runtime/fallback'
 import { buildItemListJsonLd } from '@/lib/seo/itemListJsonLd'
 import { SITE_NAME, getSiteUrl } from '@/lib/seo/site'
-import { buildListingTitle, buildRoleDescription } from '@/lib/seo/metaText'
+import { buildRoleDescription, buildRoleTitle } from '@/lib/seo/metaText'
 import { SKILL_TARGETS, skillStoredTokens } from '@/lib/seo/pseoTargets'
 import { SEARCH_ROLE_OPTIONS } from '@/lib/roles/searchRoles'
 import { CANONICAL_ROLE_SET } from '@/lib/roles/canonicalSlugs'
@@ -208,7 +208,7 @@ export function buildRoleMetadata(
   const roleOpt = SEARCH_ROLE_OPTIONS.find((r) => r.slug === roleSlug)
   const roleTitle = roleOpt?.label ?? toTitleCase(roleSlug)
 
-  const title = buildListingTitle({ topic: `${roleTitle} Jobs`, qualifier: 'Paying $100k+' })
+  const title = buildRoleTitle(roleSlug, roleTitle, total)
   const description = buildRoleDescription(roleTitle, total, avgUsd)
 
   const canonical = options?.canonicalPath ? `${SITE_URL}${options.canonicalPath}` : `${SITE_URL}/jobs/${roleSlug}`
