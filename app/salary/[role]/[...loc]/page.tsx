@@ -4,28 +4,25 @@
 import type { Metadata } from 'next'
 import Link from '@/components/ui/Link'
 import { notFound, permanentRedirect } from 'next/navigation'
-import { prisma } from '../../../../lib/prisma'
-import {
-  queryJobsCached,
-  type JobWithCompany,
-  buildGlobalExclusionsWhere,
-  buildHighSalaryEligibilityWhere,
-} from '../../../../lib/jobs/queryJobs'
+import { queryJobsCached, type JobWithCompany } from '../../../../lib/jobs/queryJobs'
 import JobList from '../../../components/JobList'
 import { formatSalaryBandLabel } from '../../../../lib/utils/salaryLabels'
-import { formatNumberCompact } from '../../../../lib/utils/number'
 import type { Job } from '@prisma/client'
 import { SITE_NAME, getSiteUrl, defaultOgImages } from '../../../../lib/seo/site'
 import { fitTitle, flagged, titleDateTag } from '../../../../lib/seo/metaText'
 import { buildItemListJsonLd } from '../../../../lib/seo/itemListJsonLd'
 import { countryCodeToSlug, countrySlugToCode } from '../../../../lib/seo/countrySlug'
 import { isCanonicalSlug } from '../../../../lib/roles/canonicalSlugs'
-import { findBestMatchingRole } from '../../../../lib/roles/slugMatcher'
-import {
-  isSalaryRoleLocationPageIndexable,
-  MIN_SALARY_ROLE_LOCATION_INDEXABLE_JOBS,
-} from '../../../../lib/seo/indexabilityGates'
+import { findBestMatchingRole, slugToLabel } from '../../../../lib/roles/slugMatcher'
+import { isSalaryRoleLocationPageIndexable } from '../../../../lib/seo/indexabilityGates'
 import { isPhaseIndexable } from '../../../../lib/seo/indexingPhase'
+import { inferCurrencyFromCountryCode } from '../../../../lib/normalizers/salary'
+import { countryName } from '../../../../lib/location/country'
+import { loadLocationSalaryGuide, locationGuideQuery, type LocationSalaryGuide } from '../../../../lib/salary/locationGuide'
+import { buildLocationAnswer, buildLocationFaq, buildLocationMetaDescription, withArticle } from '../../../../lib/salary/locationGuideContent'
+import { formatGuideDate, formatPay, levelLabel } from '../../../../lib/salary/roleGuideContent'
+import { DataTable } from '@/components/salary/RoleSalaryGuide'
+import { PageHero, PageSection, PageStatGrid } from '@/components/seo/PageChrome'
 
 export const revalidate = 1800
 
@@ -58,21 +55,7 @@ function parsePage(searchParams?: SearchParams): number {
   return Math.max(1, n)
 }
 
-function prettyRole(slug: string): string {
-  return slug
-    .replace(/-/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
-function formatMoney(value: number, currency = 'USD'): string {
-  const sym = currency === 'USD' || !currency ? '$' : currency + ' '
-  return (
-    sym +
-    value.toLocaleString('en-US', {
-      maximumFractionDigits: 0,
-    })
-  )
-}
 
 function buildPageHref(
   basePath: string,
@@ -99,30 +82,6 @@ function buildPageHref(
   return query ? `${basePath}?${query}` : basePath
 }
 
-function humanizeCountry(code?: string | null): string {
-  if (!code) return ''
-  const map: Record<string, string> = {
-    US: 'United States',
-    CA: 'Canada',
-    GB: 'United Kingdom',
-    IE: 'Ireland',
-    DE: 'Germany',
-    FR: 'France',
-    ES: 'Spain',
-    NL: 'Netherlands',
-    SE: 'Sweden',
-    NO: 'Norway',
-    DK: 'Denmark',
-    BE: 'Belgium',
-    AT: 'Austria',
-    FI: 'Finland',
-    CH: 'Switzerland',
-    SG: 'Singapore',
-    AU: 'Australia',
-    NZ: 'New Zealand',
-  }
-  return map[code.toUpperCase()] || code.toUpperCase()
-}
 
 function normalizeLocationSegments(loc: string[]): {
   countryCode: string
@@ -196,6 +155,68 @@ function resolveCanonicalRoleOrRedirect(rawRole: string): string {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Shared context (metadata and page read the same cached guide)              */
+/* -------------------------------------------------------------------------- */
+
+type LocationContext = {
+  roleSlug: string
+  roleName: string
+  countryCode: string
+  countrySlug: string
+  countryLabel: string
+  citySlug: string | null
+  /** "Madrid, Spain" or "Spain". */
+  place: string
+  basePath: string
+  canonicalSegments: string[]
+  bandSlug: string | undefined
+  minAnnual: number
+  bandLabel: string
+  currency: string
+  guide: LocationSalaryGuide
+  /** The country page's guide (its cities), for the links between a country and its cities. */
+  countryGuide: LocationSalaryGuide
+}
+
+async function loadContext(
+  role: string,
+  normalizedLoc: NonNullable<ReturnType<typeof normalizeLocationSegments>>,
+  sp: SearchParams,
+): Promise<LocationContext> {
+  const roleSlug = resolveCanonicalRoleOrRedirect(role)
+  const roleName = slugToLabel(roleSlug)
+  const { countryCode, countrySlug, citySlug, canonicalSegments } = normalizedLoc
+  const countryLabel = countryName(countryCode) ?? countryCode
+  const bandSlug = typeof sp.band === 'string' && BAND_MAP[sp.band] ? sp.band : undefined
+  const minAnnual = bandSlug ? BAND_MAP[bandSlug] : 100_000
+  const currency = inferCurrencyFromCountryCode(countryCode) ?? 'USD'
+  const [guide, countryGuide] = await Promise.all([
+    loadLocationSalaryGuide(roleSlug, countryCode, citySlug, minAnnual, currency),
+    citySlug ? loadLocationSalaryGuide(roleSlug, countryCode, null, minAnnual, currency) : null,
+  ])
+  const cityLabel = citySlug
+    ? ((countryGuide ?? guide).cities.find((c) => c.slug === citySlug)?.name ?? slugToLabel(citySlug))
+    : null
+  return {
+    roleSlug,
+    roleName,
+    countryCode,
+    countrySlug,
+    countryLabel,
+    citySlug,
+    place: cityLabel ? `${cityLabel}, ${countryLabel}` : countryLabel,
+    basePath: `/salary/${roleSlug}/${canonicalSegments.join('/')}`,
+    canonicalSegments,
+    bandSlug,
+    minAnnual,
+    bandLabel: formatSalaryBandLabel(minAnnual, countryCode),
+    currency,
+    guide,
+    countryGuide: countryGuide ?? guide,
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Metadata                                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -216,78 +237,48 @@ export async function generateMetadata({
   }
 
   const sp = searchParams ? await resolveSearchParams(searchParams) : {}
-  const roleSlug = resolveCanonicalRoleOrRedirect(role)
-  const roleName = prettyRole(roleSlug)
-  const countryCode = normalizedLoc.countryCode
-  const citySlug = normalizedLoc.citySlug
-  const locationLabel = citySlug
-    ? `${prettyRole(citySlug)}, ${humanizeCountry(countryCode)}`
-    : humanizeCountry(countryCode)
+  const ctx = await loadContext(role, normalizedLoc, sp)
+  const { roleName, place, bandLabel, guide } = ctx
 
-  const bandSlug = typeof sp.band === 'string' ? sp.band : undefined
-  const minAnnual =
-    bandSlug && BAND_MAP[bandSlug] ? BAND_MAP[bandSlug] : 100_000
-  const bandLabel = formatSalaryBandLabel(minAnnual, countryCode)
-
-  // "Software Engineer Salary in 🇬🇧 London, United Kingdom ($100k+)": the search ("<role> salary in <place>") first, the band after.
-  const place = flagged(locationLabel, countryCode)
+  // "SEO Manager Salary in 🇪🇸 Spain: €95k Median (€80k+ jobs)": the search ("<role> salary in <place>") and the answer first.
+  const flaggedPlace = flagged(place, ctx.countryCode)
+  const median = guide.figures ? `${formatPay(guide.figures.median, ctx.currency).replace(/,000$/, 'k')} Median` : null
   const title = fitTitle([
-    `${roleName} Salary in ${place} (${bandLabel}) ${titleDateTag()} | ${SITE_NAME}`,
-    `${roleName} Salary in ${place} (${bandLabel}) ${titleDateTag()}`,
-    `${roleName} Salary in ${place} (${bandLabel})`,
-    `${roleName} Salary in ${place}`,
+    ...(median
+      ? [
+          `${roleName} Salary in ${flaggedPlace}: ${median} (${bandLabel} jobs) ${titleDateTag()}`,
+          `${roleName} Salary in ${flaggedPlace}: ${median} (${bandLabel} jobs)`,
+          `${roleName} Salary in ${flaggedPlace}: ${median}`,
+        ]
+      : []),
+    `${roleName} Salary in ${flaggedPlace} (${bandLabel}) ${titleDateTag()} | ${SITE_NAME}`,
+    `${roleName} Salary in ${flaggedPlace} (${bandLabel}) ${titleDateTag()}`,
+    `${roleName} Salary in ${flaggedPlace} (${bandLabel})`,
+    `${roleName} Salary in ${flaggedPlace}`,
   ])
-  const canonicalBase = `${SITE_URL}/salary/${roleSlug}/${normalizedLoc.canonicalSegments.join('/')}`
-  const canonical = `${canonicalBase}${bandSlug ? `?band=${bandSlug}` : ''}`
+  // The band is a view of the same page, as on /salary/[role]: one canonical per role and place.
+  const canonical = `${SITE_URL}${ctx.basePath}`
+  const description = buildLocationMetaDescription({ roleName, place, bandLabel, guide })
 
-  // Take just enough rows to evaluate the unified indexability gate; counting
-  // exactly is more expensive than `take: N` and we don't need the precise
-  // total for metadata.
-  const raw = await prisma.job.findMany({
-    where: {
-      isExpired: false,
-      roleSlug: roleSlug,
-      countryCode,
-      ...(citySlug ? { citySlug } : {}),
-      AND: [
-        buildHighSalaryEligibilityWhere(),
-        buildGlobalExclusionsWhere(),
-        {
-          OR: [
-            { maxAnnual: { gte: BigInt(minAnnual) } },
-            { minAnnual: { gte: BigInt(minAnnual) } },
-          ],
-        },
-      ],
-    },
-    select: { id: true },
-    take: MIN_SALARY_ROLE_LOCATION_INDEXABLE_JOBS,
-  })
   const allowIndex =
-    isSalaryRoleLocationPageIndexable(raw.length) &&
-    isPhaseIndexable({
-      roleSlug,
-      countryCode,
-      pathname: `/salary/${roleSlug}/${normalizedLoc.canonicalSegments.join('/')}`,
-    })
+    !ctx.bandSlug &&
+    isSalaryRoleLocationPageIndexable(guide.count) &&
+    isPhaseIndexable({ roleSlug: ctx.roleSlug, countryCode: ctx.countryCode, pathname: ctx.basePath })
 
   return {
     title,
-    description: `Live ${roleName} salary data in ${locationLabel} from current ${bandLabel} jobs: pay ranges, median and top-of-band for six-figure ${roleName} roles.`,
+    description,
     alternates: { canonical },
     robots: allowIndex ? { index: true, follow: true } : { index: false, follow: true },
-    openGraph: { images: defaultOgImages(),
+    openGraph: {
+      images: defaultOgImages(),
       title,
-      description: `Median and range for ${roleName} in ${locationLabel} using live ${bandLabel} job data.`,
+      description,
       url: canonical,
       siteName: SITE_NAME,
       type: 'website',
     },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description: `Data-backed ${roleName} salary guide for ${locationLabel || 'top regions'} at ${bandLabel}.`,
-    },
+    twitter: { card: 'summary_large_image', title, description },
   }
 }
 
@@ -306,15 +297,9 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
   if (!normalizedLoc) notFound()
 
   const sp = await resolveSearchParams(props.searchParams)
-  const roleSlug = resolveCanonicalRoleOrRedirect(role)
-  const roleName = prettyRole(roleSlug)
-  const countryCode = normalizedLoc.countryCode
-  const citySlug = normalizedLoc.citySlug
-  const locationLabel = citySlug
-    ? `${prettyRole(citySlug)}, ${humanizeCountry(countryCode)}`
-    : humanizeCountry(countryCode)
+  const ctx = await loadContext(role, normalizedLoc, sp)
+  const { roleSlug, roleName, countryCode, citySlug, place, basePath, bandLabel, currency: c, guide, minAnnual } = ctx
   const page = parsePage(sp)
-  const basePath = `/salary/${roleSlug}/${normalizedLoc.canonicalSegments.join('/')}`
 
   const incomingPath = `/salary/${roleSlug}/${loc.join('/')}`
   if (incomingPath !== basePath) {
@@ -327,258 +312,117 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
     permanentRedirect(qs ? `${basePath}?${qs}` : basePath)
   }
 
-  const bandSlug = typeof sp.band === 'string' ? sp.band : undefined
-  const minAnnual =
-    bandSlug && BAND_MAP[bandSlug] ? BAND_MAP[bandSlug] : 100_000
-  const bandLabel = formatSalaryBandLabel(minAnnual, countryCode)
-
-  // Live salary data for this role+location
-  const raw = await prisma.job.findMany({
-    where: {
-      isExpired: false,
-      roleSlug: roleSlug,
-      ...(countryCode ? { countryCode } : {}),
-      ...(citySlug ? { citySlug } : {}),
-      AND: [
-        buildHighSalaryEligibilityWhere(),
-        buildGlobalExclusionsWhere(),
-        {
-          OR: [
-            { maxAnnual: { gte: BigInt(minAnnual) } },
-            { minAnnual: { gte: BigInt(minAnnual) } },
-          ],
-        },
-      ],
-    },
-    select: {
-      minAnnual: true,
-      maxAnnual: true,
-      currency: true,
-      countryCode: true,
-    },
-  })
-
-  const values: number[] = []
-  const byCountry: Record<string, number[]> = {}
-
-  for (const r of raw) {
-    if (r.minAnnual != null) values.push(Number(r.minAnnual))
-    if (r.maxAnnual != null) values.push(Number(r.maxAnnual))
-    const cc = (r.countryCode || '').toUpperCase()
-    if (!byCountry[cc]) byCountry[cc] = []
-    if (r.minAnnual != null) byCountry[cc].push(Number(r.minAnnual))
-    if (r.maxAnnual != null) byCountry[cc].push(Number(r.maxAnnual))
-  }
-
-  values.sort((a, b) => a - b)
-
-  const median = values.length
-    ? values[Math.floor(values.length / 2)]
-    : null
-  const minVal = values.length ? values[0] : null
-  const maxVal = values.length ? values[values.length - 1] : null
-
-  const countryStats = Object.entries(byCountry).map(([cc, vals]) => {
-    vals.sort((a, b) => a - b)
-    const med = vals[Math.floor(vals.length / 2)]
-    return {
-      country: cc,
-      median: med,
-      min: vals[0],
-      max: vals[vals.length - 1],
-      sample: vals.length,
-    }
-  })
-
+  // The same filter as the figures (locationGuideQuery), so the list and the numbers agree.
   const jobsResult = await queryJobsCached('salary-loc-list', {
-    roleSlugs: [roleSlug],
-    countryCode,
-    citySlug: citySlug || undefined,
-    minAnnual,
+    ...locationGuideQuery(roleSlug, countryCode, citySlug, minAnnual),
     page,
     pageSize: PAGE_SIZE,
   })
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: [
-      {
-        '@type': 'Question',
-        name: `What is the ${roleName} salary in ${locationLabel || 'this region'}?`,
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: `Median ${roleName} salary is ${median ? formatMoney(median) : 'not enough data'} with a typical range of ${minVal && maxVal ? `${formatMoney(minVal)}–${formatMoney(maxVal)}` : 'insufficient data'} for $100k+ roles.`,
-        },
-      },
-      {
-        '@type': 'Question',
-        name: `Are remote or hybrid ${roleName} roles included?`,
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Yes. Remote and hybrid roles tagged for this market are included alongside on-site positions.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: `Do these salaries reflect live jobs?`,
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'All figures come from live $100k+ job listings sourced from company career pages and job boards.',
-        },
-      },
-    ],
-  }
+  const f = guide.figures
+  const args = { roleName, place, bandLabel, guide }
+  const answer = buildLocationAnswer(args)
+  const faq = buildLocationFaq(args)
+  const countryPath = `/salary/${roleSlug}/${ctx.countrySlug}`
+  const otherCities = ctx.countryGuide.cities.filter((city) => city.slug !== citySlug)
 
-  const occupationJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Occupation',
-    name: `${roleName} salary in ${locationLabel || 'this region'}`,
-    description: `${bandLabel} ${roleName} salary data from live $100k+ roles.`,
-    occupationLocation: locationLabel
-      ? [{ '@type': 'City', name: locationLabel }]
-      : undefined,
-    estimatedSalary: {
-      '@type': 'MonetaryAmountDistribution',
-      currency: 'USD',
-      median: median ?? undefined,
-      percentile10: minVal ?? undefined,
-      percentile90: maxVal ?? undefined,
+  const breadcrumbs = [
+    { name: 'Home', path: '/' },
+    { name: 'Salaries', path: '/salary' },
+    { name: `${roleName} salary`, path: `/salary/${roleSlug}` },
+    { name: ctx.countryLabel, path: countryPath },
+    ...(citySlug ? [{ name: place.split(',')[0], path: basePath }] : []),
+  ]
+
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((b, i) => ({ '@type': 'ListItem', position: i + 1, name: b.name, item: `${SITE_URL}${b.path === '/' ? '' : b.path}` })),
     },
-  }
-
-  // AggregateOffer is what triggers the salary rich-snippet card on the SERP
-  // — Occupation alone won't do it. Only emit when we have a real range and
-  // job count, so the schema validator doesn't choke on undefined fields.
-  const aggregateOfferJsonLd =
-    raw.length > 0 && minVal != null && maxVal != null
-      ? {
-          '@context': 'https://schema.org',
-          '@type': 'AggregateOffer',
-          priceCurrency: 'USD',
-          lowPrice: minVal,
-          highPrice: maxVal,
-          offerCount: raw.length,
-          url: `${SITE_URL}${basePath}`,
-          itemOffered: {
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: faq.map((item) => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })),
+    },
+    ...(f
+      ? [
+          {
+            '@context': 'https://schema.org',
             '@type': 'Occupation',
-            name: `${roleName}${locationLabel ? ` in ${locationLabel}` : ''}`,
-            ...(locationLabel
-              ? { occupationLocation: [{ '@type': 'City', name: locationLabel }] }
-              : {}),
+            name: roleName,
+            description: `${roleName} pay in ${place} from live job listings paying ${bandLabel}.`,
+            occupationLocation: [
+              citySlug
+                ? { '@type': 'City', name: place.split(',')[0], containedInPlace: { '@type': 'Country', name: ctx.countryLabel } }
+                : { '@type': 'Country', name: ctx.countryLabel },
+            ],
+            estimatedSalary: {
+              '@type': 'MonetaryAmountDistribution',
+              name: 'base',
+              currency: c,
+              duration: 'P1Y',
+              percentile25: Math.round(f.p25),
+              median: Math.round(f.median),
+              percentile75: Math.round(f.p75),
+            },
+            ...(guide.asOf ? { mainEntityOfPage: { '@type': 'WebPage', '@id': `${SITE_URL}${basePath}`, dateModified: guide.asOf.toISOString() } } : {}),
           },
-        }
-      : null
+        ]
+      : []),
+  ]
 
   return (
-    <main className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-10 pb-12 pt-8 space-y-8">
-      <StructuredData jobs={jobsResult.jobs} roleName={roleName} locationLabel={locationLabel} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-      />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(occupationJsonLd) }}
-      />
-      {aggregateOfferJsonLd ? (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(aggregateOfferJsonLd) }}
-        />
-      ) : null}
-      <nav
-        aria-label="Breadcrumb"
-        className="text-xs text-muted-foreground"
-      >
+    <main className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-10 pb-12 pt-8">
+      <StructuredData jobs={jobsResult.jobs} roleName={roleName} locationLabel={place} />
+      {jsonLd.map((data, i) => (
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />
+      ))}
+
+      <nav aria-label="Breadcrumb" className="mb-6 text-xs text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-1">
-          <li>
-            <Link href="/" className="hover:text-foreground hover:underline">
-              Home
-            </Link>
-          </li>
-          <li className="px-1 text-muted-foreground">/</li>
-          <li>
-            <Link
-              href="/jobs/100k-plus"
-              className="hover:text-foreground hover:underline"
-            >
-              $100k+ jobs
-            </Link>
-          </li>
-          <li className="px-1 text-muted-foreground">/</li>
-          <li aria-current="page" className="text-foreground">
-            {roleName} salary in {locationLabel || 'All regions'}
-          </li>
+          {breadcrumbs.map((b, i) => (
+            <li key={b.path} className="flex items-center gap-1">
+              {i > 0 ? <span className="px-1">/</span> : null}
+              {i === breadcrumbs.length - 1 ? (
+                <span aria-current="page" className="text-foreground">{b.name}</span>
+              ) : (
+                <Link href={b.path} className="hover:text-foreground hover:underline">{b.name}</Link>
+              )}
+            </li>
+          ))}
         </ol>
       </nav>
 
-      <header className="rounded-2xl border border-border bg-card p-5 md:p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
-              Salary guide · {bandLabel}
-            </p>
-            <h1 className="text-2xl font-semibold leading-tight text-foreground md:text-3xl">
-              {roleName} salary in {locationLabel || 'top regions'}
-            </h1>
-            <p className="max-w-3xl text-sm text-muted-foreground">
-              Live salary signals from {bandLabel} roles. Remote, hybrid, and on-site jobs included; refreshed daily with $100k+ openings.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 text-[11px] text-foreground">
-            <span className="rounded-full bg-card px-3 py-1 ring-1 ring-border">
-              Sample size: {formatNumberCompact(raw.length)}
-            </span>
-            <span className="rounded-full bg-card px-3 py-1 ring-1 ring-border">
-              Verified companies
-            </span>
-            <span className="rounded-full bg-card px-3 py-1 ring-1 ring-border">
-              Updated daily
-            </span>
-          </div>
-        </div>
+      <PageHero
+        eyebrow={`Salary guide · ${bandLabel} jobs`}
+        title={`${roleName} salary in ${place}`}
+        description={answer}
+        helper={
+          <>
+            These are listings paying {bandLabel} or more, so they show the top of the {roleName} market in {place}, not the
+            average.{guide.asOf ? ` Latest listing update: ${formatGuideDate(guide.asOf)}.` : ''}
+          </>
+        }
+      >
+        <PageStatGrid
+          items={[
+            { label: 'Median salary', value: f ? `${formatPay(f.median, c)}/yr` : 'Not enough data yet', hint: `Midpoint of each listing's range, ${c}.` },
+            { label: 'Middle half', value: f ? `${formatPay(f.p25, c)}–${formatPay(f.p75, c)}` : 'Not enough data yet', hint: '25th to 75th percentile.' },
+            { label: 'Live listings', value: guide.count.toLocaleString('en-US'), hint: `Paying ${bandLabel}, with published pay.` },
+            { label: 'Salary band', value: bandLabel },
+          ]}
+        />
+      </PageHero>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl bg-card p-3">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              Median base salary
-            </p>
-            <p className="text-xl font-semibold text-foreground">
-              {median ? formatMoney(median) + '/yr' : 'N/A'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-card p-3">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              Typical range
-            </p>
-            <p className="text-xl font-semibold text-foreground">
-              {minVal && maxVal
-                ? `${formatMoney(minVal)}–${formatMoney(maxVal)}/yr`
-                : 'N/A'}
-            </p>
-          </div>
-          <div className="rounded-xl bg-card p-3">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              Salary band
-            </p>
-            <p className="text-xl font-semibold text-foreground">{bandLabel}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* Band switcher */}
-      <section className="rounded-2xl border border-border bg-card p-4">
-        <h2 className="mb-2 text-sm font-semibold text-foreground">
-          Salary bands
-        </h2>
+      <PageSection title="Salary bands">
         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
           {Object.keys(BAND_MAP).map((slug) => (
             <Link
               key={slug}
-              href={buildBandHref(basePath, sp, slug)}
+              href={slug === '100k-plus' ? basePath : buildBandHref(basePath, sp, slug)}
               className={`inline-flex items-center rounded-full border px-3 py-1.5 ${
-                bandSlug === slug || (!bandSlug && slug === '100k-plus')
+                ctx.bandSlug === slug || (!ctx.bandSlug && slug === '100k-plus')
                   ? 'border-primary bg-primary/15 text-primary'
                   : 'border-border bg-card hover:border-foreground/40'
               }`}
@@ -587,85 +431,152 @@ export default async function SalaryRoleLocationPage(props: PageProps) {
             </Link>
           ))}
         </div>
-      </section>
+      </PageSection>
 
-      {/* Country snapshots */}
-      {countryStats.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-4">
-          <h2 className="mb-2 text-sm font-semibold text-foreground">
-            Salary snapshot by country
-          </h2>
-          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-            {countryStats.map((stat) => (
-              <div
-                key={stat.country}
-                className="rounded-xl bg-card p-3 text-sm text-foreground"
-              >
-                <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">
-                  {humanizeCountry(stat.country)}
-                </p>
-                <p className="text-base font-semibold text-foreground">
-                  {formatMoney(stat.median)}/yr median
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {formatMoney(stat.min)}–{formatMoney(stat.max)} range · {stat.sample} datapoints
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {f ? (
+        <PageSection
+          title={`How much does ${withArticle(roleName)} make in ${place}?`}
+          description={`Annual pay in ${c} across ${guide.count.toLocaleString('en-US')} live ${bandLabel} listings. Each listing counts once, at the midpoint of its pay range. A range counts when its top reaches ${bandLabel}, so the lowest figure can sit below it.`}
+        >
+          <DataTable
+            caption={`${roleName} annual pay in ${place}, ${c}, ${bandLabel} listings`}
+            head={['Measure', `Annual pay (${c})`]}
+            rows={[
+              ['25th percentile', formatPay(f.p25, c)],
+              ['Median', formatPay(f.median, c)],
+              ['75th percentile', formatPay(f.p75, c)],
+              ['Lowest pay in a listed range', formatPay(f.lowest, c)],
+              ['Highest pay in a listed range', formatPay(f.highest, c)],
+              ['Listings counted', guide.count.toLocaleString('en-US')],
+            ]}
+          />
+        </PageSection>
+      ) : null}
 
-      {/* Job list */}
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold text-foreground">
-          {roleName} job openings in {locationLabel || 'top regions'}
-        </h2>
+      {guide.levels ? (
+        <PageSection
+          title={`${roleName} salary in ${place} by experience level`}
+          description={`Median pay by level in ${c}. Levels with fewer than 5 listings are left out.`}
+        >
+          <DataTable
+            caption={`${roleName} median annual pay by experience level in ${place}, ${c}`}
+            head={['Level', 'Listings', 'Median pay']}
+            rows={guide.levels.map((l) => [levelLabel(l.level), l.count.toLocaleString('en-US'), formatPay(l.median, c)])}
+          />
+        </PageSection>
+      ) : null}
+
+      {!citySlug && guide.cities.length > 0 ? (
+        <PageSection
+          title={`${roleName} salary by city in ${ctx.countryLabel}`}
+          description={`Cities with at least 2 live ${bandLabel} listings, in ${c}.`}
+        >
+          <DataTable
+            caption={`${roleName} median annual pay by city in ${ctx.countryLabel}, ${c}`}
+            head={['City', 'Listings', 'Median pay']}
+            rows={guide.cities.map((city) => [
+              <Link key={city.slug} href={`${countryPath}/${city.slug}`} className="text-primary hover:underline">
+                {city.name}
+              </Link>,
+              city.count.toLocaleString('en-US'),
+              formatPay(city.median, c),
+            ])}
+          />
+        </PageSection>
+      ) : null}
+
+      {guide.companies.length > 0 ? (
+        <PageSection
+          title={`Companies paying ${roleName}s ${bandLabel} in ${place}`}
+          description={`Companies with at least 2 live listings, ordered by number of listings.`}
+        >
+          <DataTable
+            caption={`Companies with the most ${roleName} listings in ${place}`}
+            head={['Company', 'Open listings', 'Median pay']}
+            rows={guide.companies.map((co) => [
+              <Link key={co.slug} href={`/company/${co.slug}`} className="text-primary hover:underline">
+                {co.name}
+              </Link>,
+              co.count.toLocaleString('en-US'),
+              formatPay(co.median, c),
+            ])}
+          />
+        </PageSection>
+      ) : null}
+
+      <PageSection title={`${roleName} job openings in ${place}`}>
         {jobsResult.jobs.length > 0 ? (
           <JobList jobs={jobsResult.jobs as JobWithCompany[]} />
         ) : (
           <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-            No live jobs match this salary slice right now. The guide remains available for
-            context and will update automatically when matching verified roles return.
+            No live {bandLabel} {roleName} jobs in {place} right now. This page updates when new ones are published.
           </p>
         )}
-      </section>
+        {jobsResult.totalPages > 1 && (
+          <nav className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              Page {page} of {jobsResult.totalPages}
+            </span>
+            <div className="space-x-2">
+              {page > 1 && (
+                <Link href={buildPageHref(basePath, sp, page - 1)} className="rounded-full border border-border px-3 py-1 hover:border-foreground/40">
+                  Previous
+                </Link>
+              )}
+              {page < jobsResult.totalPages && (
+                <Link href={buildPageHref(basePath, sp, page + 1)} className="rounded-full border border-border px-3 py-1 hover:border-foreground/40">
+                  Next
+                </Link>
+              )}
+            </div>
+          </nav>
+        )}
+      </PageSection>
 
-      {/* Pagination */}
-      {jobsResult.totalPages > 1 && (
-        <nav className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            Page {page} of {jobsResult.totalPages}
-          </span>
-          <div className="space-x-2">
-            {page > 1 && (
-              <Link
-                href={buildPageHref(basePath, sp, page - 1)}
-                className="rounded-full border border-border px-3 py-1 hover:border-foreground/40"
-              >
-                Previous
-              </Link>
-            )}
-            {page < jobsResult.totalPages && (
-              <Link
-                href={buildPageHref(basePath, sp, page + 1)}
-                className="rounded-full border border-border px-3 py-1 hover:border-foreground/40"
-              >
-                Next
-              </Link>
-            )}
-          </div>
-        </nav>
-      )}
+      <PageSection title={`Frequently asked questions about ${roleName} salary in ${place}`}>
+        <div className="space-y-5">
+          {faq.map((item) => (
+            <div key={item.q}>
+              <h3 className="text-base font-medium text-foreground">{item.q}</h3>
+              <p className="mt-1 max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{item.a}</p>
+            </div>
+          ))}
+        </div>
+      </PageSection>
 
-      <section className="mt-10 rounded-2xl border border-border bg-card p-6">
-        <h2 className="mb-2 text-sm font-semibold text-foreground">
-          How this {roleName.toLowerCase()} salary guide uses local data
-        </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          This page pulls live $100k+ {roleName.toLowerCase()} roles filtered to {locationLabel || 'the selected region'}, including remote and hybrid openings tagged for this market. Salary ranges are shown in local currency where provided, and converted bands (like €90k+/£75k+/CHF 120k+) are used to align with regional expectations. Every listing comes from an ATS-powered company board and is expired when it goes stale, keeping the sample fresh. As new roles are published, medians and ranges update automatically. Use the salary band toggles to see how compensation shifts at higher thresholds and explore the live openings below to move from research to application in one click.
+      <PageSection title="Related salary guides">
+        <ul className="flex flex-wrap gap-2 text-sm">
+          <li>
+            <Link href={`/salary/${roleSlug}`} className="inline-flex rounded-full border border-border px-3 py-1.5 hover:border-foreground/40">
+              {roleName} salary, all countries
+            </Link>
+          </li>
+          {citySlug ? (
+            <li>
+              <Link href={countryPath} className="inline-flex rounded-full border border-border px-3 py-1.5 hover:border-foreground/40">
+                {roleName} salary in {ctx.countryLabel}
+              </Link>
+            </li>
+          ) : null}
+          {otherCities.map((city) => (
+            <li key={city.slug}>
+              <Link href={`${countryPath}/${city.slug}`} className="inline-flex rounded-full border border-border px-3 py-1.5 hover:border-foreground/40">
+                {roleName} salary in {city.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </PageSection>
+
+      <PageSection title={`How this ${roleName} salary guide is built`}>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+          Every figure comes from the pay range an employer published in a live job listing tagged for {place}, paid in {c}{' '}
+          and at least {bandLabel} a year; remote and hybrid roles tagged for this market are included. Each listing counts
+          once, at the midpoint of its range, and the median is the middle value, not an average. A median needs at least 5
+          listings. Listings are refreshed daily and removed when they close, so the figures move with the market. We do not
+          use surveys or modelled estimates.
         </p>
-      </section>
+      </PageSection>
     </main>
   )
 }

@@ -8,7 +8,7 @@ import { formatPay, levelLabel } from '@/lib/salary/roleGuideContent'
 import type { RoleSalaryGuide } from '@/lib/salary/roleGuide'
 
 // Real <table> elements (not div grids): they are what search and answer engines read as tabular data.
-function DataTable({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+export function DataTable({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[28rem] border-collapse text-left text-sm">
