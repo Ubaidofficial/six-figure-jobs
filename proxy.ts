@@ -141,6 +141,14 @@ async function handleJobDetailStatus(request: NextRequest): Promise<NextResponse
 }
 
 export async function proxy(request: NextRequest) {
+  // A path whose percent-encoding is not valid UTF-8 (e.g. "/company/%E2%82", half a character) made the production
+  // server answer 500 on every route with a slug (found 2026-12-05). It is a bad request, not a server error.
+  try {
+    decodeURIComponent(request.nextUrl.pathname)
+  } catch {
+    return new NextResponse('Bad Request', { status: 400, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+  }
+
   const host = request.headers.get('host') ?? ''
 
   // 301 every other host of ours (apex, the old 6figjobs.com) to the same path on the canonical host. Only page loads
