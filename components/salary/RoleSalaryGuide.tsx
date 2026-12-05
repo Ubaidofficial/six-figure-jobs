@@ -4,6 +4,7 @@ import Link from '@/components/ui/Link'
 import { PageSection } from '@/components/seo/PageChrome'
 import { CountryFlag } from '@/components/ui/CountryFlag'
 import { countryName } from '@/lib/location/country'
+import { countryCodeToSlug } from '@/lib/seo/countrySlug'
 import { formatPay, levelLabel } from '@/lib/salary/roleGuideContent'
 import type { RoleSalaryGuide } from '@/lib/salary/roleGuide'
 
@@ -46,10 +47,12 @@ export function DataTable({ caption, head, rows }: { caption: string; head: stri
 
 /** The data sections of /salary/[role]: each is headed by the question it answers and holds one table. */
 export function RoleSalarySections({
+  roleSlug,
   roleName,
   bandLabel,
   guide,
 }: {
+  roleSlug: string
   roleName: string
   bandLabel: string
   guide: RoleSalaryGuide
@@ -120,7 +123,14 @@ export function RoleSalarySections({
             rows={guide.countries.map((c) => [
               <span className="inline-flex items-center gap-2">
                 <CountryFlag code={c.countryCode} />
-                {countryName(c.countryCode) ?? c.countryCode}
+                {/* Each country's own salary page, with its cities, levels and employers. */}
+                {countryCodeToSlug(c.countryCode) ? (
+                  <Link href={`/salary/${roleSlug}/${countryCodeToSlug(c.countryCode)}`} className="text-primary hover:underline">
+                    {countryName(c.countryCode) ?? c.countryCode}
+                  </Link>
+                ) : (
+                  (countryName(c.countryCode) ?? c.countryCode)
+                )}
               </span>,
               c.currency,
               c.count.toLocaleString('en-US'),

@@ -73,6 +73,12 @@ export const PHASE_1_ROLE_SLUGS = new Set<string>([
 // Top country codes (ISO-2) where we have meaningful job volume.
 export const PHASE_1_COUNTRY_CODES = new Set<string>(['US', 'GB', 'CA', 'DE', 'AU'])
 
+// Countries whose salary pages (/salary/<role>/<country> and /salary/<role>/<country>/<city>) are indexable in phase 1
+// for every canonical role, not only the Phase 1 roles (owner's decision, 2026-12-05: Spain, for searches like "SEO
+// salary in Spain/Madrid/Barcelona"). Each page still needs MIN_SALARY_ROLE_LOCATION_INDEXABLE_JOBS listings, and the
+// hubs sitemap lists exactly those pages (lib/seo/evergreenSitemap.ts).
+export const SALARY_LOCATION_COUNTRY_CODES = new Set<string>(['ES'])
+
 // Pillar hub paths that should always be indexable, regardless of phase.
 // These are the entry points that funnel crawl budget into the rest of the site.
 export const ALWAYS_INDEXABLE_HUBS = new Set<string>([
@@ -157,8 +163,8 @@ export type IndexabilityContext = {
   roleSlug?: string | null
   countryCode?: string | null
   pathname?: string | null
-  /** Set to 'country' for /jobs/location/<country> listing pages. */
-  pageType?: 'country'
+  /** 'country' for /jobs/location/<country> listing pages; 'salary-location' for /salary/<role>/<country>[/<city>]. */
+  pageType?: 'country' | 'salary-location'
 }
 
 /**
@@ -180,6 +186,11 @@ export function isPhaseIndexable(ctx: IndexabilityContext): boolean {
 
   // Country listing pages for the five phase-1 countries (the biggest pages on the site, with the most jobs).
   if (ctx.pageType === 'country' && countryCode && PHASE_1_COUNTRY_CODES.has(countryCode)) {
+    return true
+  }
+
+  // Salary pages for any role in the countries released for them.
+  if (ctx.pageType === 'salary-location' && roleSlug && countryCode && SALARY_LOCATION_COUNTRY_CODES.has(countryCode)) {
     return true
   }
 

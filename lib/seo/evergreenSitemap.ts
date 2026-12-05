@@ -7,6 +7,8 @@
 //   /salary/<role>  >= 1 live $100k+ posting                                     (app/salary/[role]/page.tsx)
 //   /remote/<role>  isTier1Role && isRemoteRolePageIndexable && isPhaseIndexable (app/remote/[role]/page.tsx)
 //   pSEO hubs       count >= PSEO hub / role threshold (lib/seo/pseoUnlock.ts), same counts as their pages
+//   /salary/<role>/<country>[/<city>]  SALARY_LOCATION_COUNTRY_CODES, canonical role, >= 5 listings at the local floor
+//                   (app/salary/[role]/[...loc]/page.tsx)
 // `lastmod` is the newest job update behind the page (not the request time), so it only moves when content does.
 
 import { prisma } from '../prisma'
@@ -16,9 +18,12 @@ import { HIGH_PAYING_MIN_ROLES_TO_INDEX, loadHighPayingJobs } from '../jobs/high
 import { buildGlobalExclusionsWhere, buildHighSalaryEligibilityWhere, buildWhere } from '../jobs/queryJobs'
 import { METHOD_CHANGELOG, METHOD_PATH } from '../research/method'
 import { PAY_REPORT, PAY_REPORT_EDITIONS, editionPath } from '../research/payReport'
-import { getTier1Slugs, isTier1Role } from '../roles/canonicalSlugs'
-import { isCityPageIndexable, isRemoteRolePageIndexable } from './indexabilityGates'
-import { PHASE_1_ROLE_SLUGS, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
+import { getAllCanonicalSlugs, getTier1Slugs, isTier1Role } from '../roles/canonicalSlugs'
+import { looksLikeIdName } from '../companies/repairCompanyName'
+import { locationGuideQuery } from '../salary/locationGuide'
+import { countryCodeToSlug } from './countrySlug'
+import { isCityPageIndexable, isRemoteRolePageIndexable, isSalaryRoleLocationPageIndexable } from './indexabilityGates'
+import { PHASE_1_ROLE_SLUGS, SALARY_LOCATION_COUNTRY_CODES, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
 import { CITY_TARGETS, LEVEL_TARGETS, SKILL_TARGETS } from './pseoTargets'
 import {
   PSEO_COMBO_SITEMAP_MIN_JOBS,
@@ -92,6 +97,55 @@ async function collectRoleEntries(role: string): Promise<SitemapEntry[]> {
     isPhaseIndexable({ roleSlug: role, pathname: `/remote/${role}` })
   ) {
     entries.push({ path: `/remote/${role}`, lastmod: remote.latest })
+  }
+  return entries
+}
+
+/**
+ * /salary/<role>/<country> and /salary/<role>/<country>/<city> for the countries in SALARY_LOCATION_COUNTRY_CODES, for
+ * every canonical role whose page clears its listing gate. One grouped query per country, read with the page's own
+ * filter (locationGuideQuery: the country's currency and local pay floor) and its role match (roleSlug equal to OR
+ * containing the role), so a page is listed exactly when its count is the one its robots tag uses. `lastmod` is the
+ * newest of those listings, so the entry moves when one is added and Google re-crawls the page.
+ */
+export async function collectSalaryLocationEntries(): Promise<SitemapEntry[]> {
+  const entries: SitemapEntry[] = []
+  for (const countryCode of SALARY_LOCATION_COUNTRY_CODES) {
+    const countrySlug = countryCodeToSlug(countryCode)
+    if (!countrySlug) continue
+    // The page's filter without its role (applied per role below): the location and the local pay floor.
+    const groups = await prisma.job.groupBy({
+      by: ['roleSlug', 'citySlug'],
+      where: buildWhere({ ...locationGuideQuery('', countryCode, null, 100_000), roleSlugs: undefined, page: 1, pageSize: 1 }),
+      _count: { _all: true },
+      _max: { createdAt: true },
+    })
+    for (const role of getAllCanonicalSlugs()) {
+      const country = { count: 0, latest: null as Date | null }
+      const cities = new Map<string, { count: number; latest: Date | null }>()
+      for (const g of groups) {
+        if (!g.roleSlug || !g.roleSlug.includes(role)) continue
+        const at = g._max.createdAt
+        const add = (t: { count: number; latest: Date | null }) => {
+          t.count += g._count._all
+          if (at && (!t.latest || at > t.latest)) t.latest = at
+        }
+        add(country)
+        // The page accepts only these city slugs (normalizeLocationSegments); never list an ATS id as a city.
+        if (g.citySlug && /^[a-z0-9-]{2,80}$/.test(g.citySlug) && !looksLikeIdName(g.citySlug)) {
+          const city = cities.get(g.citySlug) ?? { count: 0, latest: null }
+          add(city)
+          cities.set(g.citySlug, city)
+        }
+      }
+      const path = `/salary/${role}/${countrySlug}`
+      if (!isSalaryRoleLocationPageIndexable(country.count)) continue
+      if (!isPhaseIndexable({ roleSlug: role, countryCode, pathname: path, pageType: 'salary-location' })) continue
+      entries.push({ path, lastmod: country.latest })
+      for (const [citySlug, city] of [...cities.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        if (isSalaryRoleLocationPageIndexable(city.count)) entries.push({ path: `${path}/${citySlug}`, lastmod: city.latest })
+      }
+    }
   }
   return entries
 }
@@ -303,7 +357,15 @@ export async function collectEvergreenEntriesWithStatus(
     }
   }
   const dataPageEntries = complete ? await collectDataPageEntries(latestJob) : []
-  const result = [...entries, ...roleEntries, ...dataPageEntries]
+  let salaryLocationEntries: SitemapEntry[] = []
+  if (complete) {
+    try {
+      salaryLocationEntries = await collectSalaryLocationEntries()
+    } catch {
+      complete = false
+    }
+  }
+  const result = [...entries, ...roleEntries, ...dataPageEntries, ...salaryLocationEntries]
 
   // Only cache a complete result; a database blip must not freeze a thin sitemap for an hour.
   if (complete) cache = { at: now, entries: result }
