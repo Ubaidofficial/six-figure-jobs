@@ -155,7 +155,7 @@ async function fetchTextWithRetry(
   if (!res.ok) {
     // Discard the unread body: left paused, it crashed undici when the server closed the connection (2026-11-10).
     await res.body?.cancel().catch(() => undefined)
-    throw new Error(`HTTP ${res.status} ${res.statusText}`)
+    throw Object.assign(new Error(`HTTP ${res.status} ${res.statusText}`), { status: res.status })
   }
   return res.text()
 }
@@ -294,10 +294,13 @@ function parsePostedOn(text: string | null | undefined): Date | null {
   return null
 }
 
-async function resolveContext(atsUrl: string): Promise<WorkdayContext> {
+/**
+ * The tenant and site read from the careers page. Only when the URL does not name them, or the job API turned down the
+ * ones the URL gives (see scrapeWorkdayBoard): that page is the request Workday answered 429 most often (149 of 278
+ * retries in the 2026-12-05 scrape), and 47 of the 72 boards that got a 429 never got past it.
+ */
+async function resolveContextFromPage(atsUrl: string): Promise<WorkdayContext> {
   const direct = extractContextFromUrl(atsUrl)
-  if (atsUrl.includes('/wday/cxs/') && direct?.siteId) return direct
-
   const normalizedUrl = normalizeWorkdayUrl(atsUrl)
   const origin = direct?.origin ?? new URL(atsUrl).origin
   const html = await fetchTextWithRetry(normalizedUrl, {
@@ -312,6 +315,12 @@ async function resolveContext(atsUrl: string): Promise<WorkdayContext> {
   if (direct?.siteId) return direct
 
   throw new Error(`[Workday] Could not resolve tenant/site from atsUrl=${atsUrl}`)
+}
+
+async function resolveContext(atsUrl: string): Promise<WorkdayContext> {
+  const direct = extractContextFromUrl(atsUrl)
+  if (atsUrl.includes('/wday/cxs/') && direct?.siteId) return direct
+  return resolveContextFromPage(atsUrl)
 }
 
 function buildApiBase(context: WorkdayContext): string {
@@ -432,71 +441,118 @@ function mapWorkdayDetailToJob(
   }
 }
 
-export async function scrapeWorkday(atsUrl: string): Promise<AtsJob[]> {
-  const context = await resolveContext(atsUrl)
-  const apiBase = buildApiBase(context)
-
+async function listJobs(apiBase: string): Promise<WorkdayListingJob[]> {
   const summaries: WorkdayListingJob[] = []
   let offset = 0
   let total = Number.POSITIVE_INFINITY
-
-  try {
-    while (offset < total) {
-      const page = await fetchJsonWithRetry<WorkdayListingResponse>(
-        `${apiBase}/jobs`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            appliedFacets: {},
-            limit: PAGE_SIZE,
-            offset,
-            searchText: '',
-          }),
-        },
-      )
-
-      const jobPostings = Array.isArray(page.jobPostings) ? page.jobPostings : []
-      // Workday reports the real total on the first page only and `total: 0` on later ones (offset 20 -> 0 on zoom.wd5),
-      // which ended the loop after the second page: keep the first non-zero total.
-      const reported = Number(page.total ?? 0)
-      if (reported > 0) total = reported
-      else if (!Number.isFinite(total)) total = jobPostings.length
-      if (!jobPostings.length) break
-
-      summaries.push(...jobPostings)
-
-      offset += PAGE_SIZE
-      if (jobPostings.length < PAGE_SIZE) break
-    }
-  } catch (error) {
-    const externalPath = extractExternalPathFromUrl(atsUrl, context.siteId)
-    if (!externalPath) {
-      throw error
-    }
-
-    const detail = await fetchJsonWithRetry<WorkdayDetailResponse>(
-      `${apiBase}${externalPath}`,
+  while (offset < total) {
+    const page = await fetchJsonWithRetry<WorkdayListingResponse>(
+      `${apiBase}/jobs`,
       {
-        method: 'GET',
+        method: 'POST',
+        body: JSON.stringify({
+          appliedFacets: {},
+          limit: PAGE_SIZE,
+          offset,
+          searchText: '',
+        }),
       },
     )
 
-    return [
-      mapWorkdayDetailToJob(context, {
-        summary: {
-          title: detail.jobPostingInfo?.title,
-          externalPath,
-          locationsText: detail.jobPostingInfo?.location,
-          postedOn: detail.jobPostingInfo?.postedOn,
-          bulletFields: detail.jobPostingInfo?.jobReqId
-            ? [detail.jobPostingInfo.jobReqId]
-            : [],
-        },
-        detail: detail.jobPostingInfo ?? null,
-      }),
-    ]
+    const jobPostings = Array.isArray(page.jobPostings) ? page.jobPostings : []
+    // Workday reports the real total on the first page only and `total: 0` on later ones (offset 20 -> 0 on zoom.wd5),
+    // which ended the loop after the second page: keep the first non-zero total.
+    const reported = Number(page.total ?? 0)
+    if (reported > 0) total = reported
+    else if (!Number.isFinite(total)) total = jobPostings.length
+    if (!jobPostings.length) break
+
+    summaries.push(...jobPostings)
+
+    offset += PAGE_SIZE
+    if (jobPostings.length < PAGE_SIZE) break
+  }
+  return summaries
+}
+
+/** A refusal of the tenant or site itself (400, 404, 422 …), not a rate limit or a server error. */
+function isRejectedBoard(error: unknown): boolean {
+  const status = (error as { status?: unknown })?.status
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 429
+}
+
+/**
+ * The board's jobs and the tenant and site they came from. The URL's own tenant and site are tried first, with no request
+ * for the careers page; the page is read only when the job API turns them down or finds no job under them (a guessed site
+ * such as "search" in 3m.wd1.myworkdayjobs.com/search), and its tenant and site are then used, as before.
+ */
+async function scrapeWorkdayBoard(atsUrl: string): Promise<{ context: WorkdayContext; jobs: AtsJob[] }> {
+  const fromUrl = extractContextFromUrl(atsUrl)
+  const isApiUrl = atsUrl.includes('/wday/cxs/')
+  // A host name cannot hold "_", so a tenant such as osv_rubicon is served at osv-rubicon.wd5.myworkdayjobs.com (Magnite,
+  // the one board out of 217 whose stored job ids name another tenant than its URL's host, database audit 2026-12-05): with
+  // a hyphen the tenant is not known from the URL, and a wrong one would give the board's jobs new ids.
+  const guessed = Boolean(fromUrl) && !isApiUrl && !fromUrl!.tenant.includes('-')
+  let context = fromUrl && (isApiUrl || guessed) ? fromUrl : await resolveContext(atsUrl)
+
+  // The careers page's tenant and site, when they differ from the ones tried; null when they are the same.
+  const otherContextFromPage = async (): Promise<WorkdayContext | null> => {
+    const fromPage = await resolveContextFromPage(atsUrl)
+    return fromPage.tenant !== context.tenant || fromPage.siteId !== context.siteId ? fromPage : null
   }
 
+  let summaries: WorkdayListingJob[]
+  try {
+    summaries = await listJobs(buildApiBase(context))
+    if (guessed && summaries.length === 0) {
+      const fromPage = await otherContextFromPage()
+      if (fromPage) {
+        context = fromPage
+        summaries = await listJobs(buildApiBase(context))
+      }
+    }
+  } catch (error) {
+    const fromPage = guessed && isRejectedBoard(error) ? await otherContextFromPage() : null
+    if (!fromPage) return { context, jobs: await scrapeSingleJob(atsUrl, context, error) }
+    context = fromPage
+    summaries = await listJobs(buildApiBase(context))
+  }
+
+  return { context, jobs: await fetchDetails(context, summaries) }
+}
+
+/** The one job a job link names, when its board's list cannot be read; otherwise the list's error. */
+async function scrapeSingleJob(atsUrl: string, context: WorkdayContext, error: unknown): Promise<AtsJob[]> {
+  const externalPath = extractExternalPathFromUrl(atsUrl, context.siteId)
+  if (!externalPath) {
+    throw error
+  }
+
+  const detail = await fetchJsonWithRetry<WorkdayDetailResponse>(
+    `${buildApiBase(context)}${externalPath}`,
+    {
+      method: 'GET',
+    },
+  )
+
+  return [
+    mapWorkdayDetailToJob(context, {
+      summary: {
+        title: detail.jobPostingInfo?.title,
+        externalPath,
+        locationsText: detail.jobPostingInfo?.location,
+        postedOn: detail.jobPostingInfo?.postedOn,
+        bulletFields: detail.jobPostingInfo?.jobReqId
+          ? [detail.jobPostingInfo.jobReqId]
+          : [],
+      },
+      detail: detail.jobPostingInfo ?? null,
+    }),
+  ]
+}
+
+async function fetchDetails(context: WorkdayContext, summaries: WorkdayListingJob[]): Promise<AtsJob[]> {
+  const apiBase = buildApiBase(context)
   const failedDetails: string[] = []
   const details = await mapLimit(
     summaries.filter(
@@ -525,10 +581,15 @@ export async function scrapeWorkday(atsUrl: string): Promise<AtsJob[]> {
     .map((mapped): AtsJob => mapWorkdayDetailToJob(context, mapped))
 }
 
+export async function scrapeWorkday(atsUrl: string): Promise<AtsJob[]> {
+  return (await scrapeWorkdayBoard(atsUrl)).jobs
+}
+
+// One pass over the board: it used to read the careers page twice per board (here for the tenant name, then again in
+// scrapeWorkday), doubling the request Workday answered 429 most often.
 export async function scrapeWorkdayResult(atsUrl: string): Promise<ATSResult> {
   try {
-    const context = await resolveContext(atsUrl)
-    const jobs = await scrapeWorkday(atsUrl)
+    const { context, jobs } = await scrapeWorkdayBoard(atsUrl)
     return {
       success: true,
       source: 'workday',

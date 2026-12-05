@@ -44,7 +44,8 @@ jobs:
 
       - name: AI crawler reads of our pages, last 14 days (read-only)
         run: npx tsx scripts/auditAiCrawlers.ts --days=14
-
+      - name: Workday tenants in stored job ids against board URLs (read-only)
+        run: npx tsx scripts/auditWorkdayTenants.ts
       - name: Salary pages by country that clear the 5-listing gate (read-only)
         run: npx tsx scripts/auditSalaryLocationPages.ts --top=100
       - name: remote100k.com jobs we have and lack (read-only; reads remote100k's public job pages, 4 at a time)
