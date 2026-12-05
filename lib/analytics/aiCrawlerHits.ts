@@ -50,6 +50,14 @@ export function normalizeCrawlerPath(pathname: string): string {
   return path.slice(0, MAX_PATH_LENGTH)
 }
 
+/**
+ * Pure: whether a path is a generated social preview image (`/job/x/opengraph-image`, `twitter-image`), not a page.
+ * Crawlers fetch them with the page; counting them would inflate the page reads (seen 2026-12-05 in PerplexityBot's).
+ */
+export function isPreviewImagePath(path: string): boolean {
+  return /\/(?:opengraph|twitter)-image(?:-[0-9a-f]{4,})?$/.test(path)
+}
+
 /** Pure: the UTC day (YYYY-MM-DD) a moment falls on. */
 export function utcDay(at: Date): string {
   return at.toISOString().slice(0, 10)
@@ -65,7 +73,7 @@ let warned = false
 
 /**
  * Counts one page load by an AI crawler (`gone`: the page answered 410, a closed job). Does nothing for any other
- * User-Agent, for requests other than GET/HEAD, and under Jest (NODE_ENV=test).
+ * User-Agent, for requests other than GET/HEAD, for social preview images, and under Jest (NODE_ENV=test).
  */
 export function recordAiCrawlerHit(args: {
   userAgent: string | null | undefined
@@ -80,6 +88,7 @@ export function recordAiCrawlerHit(args: {
   if (!bot) return
   const day = utcDay(args.at ?? new Date())
   const path = normalizeCrawlerPath(args.pathname)
+  if (isPreviewImagePath(path)) return
   const key = `${day}\u0000${bot}\u0000${path}`
   const row = pending.get(key) ?? { day, bot, path, hits: 0, goneHits: 0 }
   row.hits += 1

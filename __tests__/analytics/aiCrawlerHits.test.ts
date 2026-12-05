@@ -1,4 +1,10 @@
-import { detectAiCrawler, normalizeCrawlerPath, recordAiCrawlerHit, utcDay } from '../../lib/analytics/aiCrawlerHits'
+import {
+  detectAiCrawler,
+  isPreviewImagePath,
+  normalizeCrawlerPath,
+  recordAiCrawlerHit,
+  utcDay,
+} from '../../lib/analytics/aiCrawlerHits'
 import { pageKind } from '../../scripts/auditAiCrawlers'
 
 describe('detectAiCrawler', () => {
@@ -30,6 +36,23 @@ describe('normalizeCrawlerPath', () => {
 
   it('cuts very long paths', () => {
     expect(normalizeCrawlerPath('/' + 'a'.repeat(1000))).toHaveLength(300)
+  })
+})
+
+describe('isPreviewImagePath', () => {
+  it('spots generated social preview images', () => {
+    expect(isPreviewImagePath('/job/senior-sales-executive-j-1885qhc/opengraph-image')).toBe(true)
+    expect(isPreviewImagePath('/jobs/software-engineer/opengraph-image')).toBe(true)
+    expect(isPreviewImagePath('/company/acme/twitter-image')).toBe(true)
+    expect(isPreviewImagePath('/job/x-j-1/opengraph-image-1a2b3c')).toBe(true)
+  })
+
+  it('leaves pages alone, including slugs that mention images', () => {
+    expect(isPreviewImagePath('/job/senior-sales-executive-j-1885qhc')).toBe(false)
+    expect(isPreviewImagePath('/job/opengraph-image-designer-j-abc')).toBe(false)
+    expect(isPreviewImagePath('/job/opengraph-image-designer')).toBe(false)
+    expect(isPreviewImagePath('/jobs')).toBe(false)
+    expect(isPreviewImagePath('/')).toBe(false)
   })
 })
 
