@@ -165,8 +165,11 @@ export type IndexabilityContext = {
   /** The city of a /salary/<role>/<country>/<city> page (its city pages are released apart from its country pages). */
   citySlug?: string | null
   pathname?: string | null
-  /** 'country' for /jobs/location/<country> listing pages; 'salary-location' for /salary/<role>/<country>[/<city>]. */
-  pageType?: 'country' | 'salary-location'
+  /**
+   * 'country' for /jobs/location/<country> listing pages; 'salary-location' for /salary/<role>/<country>[/<city>];
+   * 'salary-city' for the city hubs /salary/city/<city>.
+   */
+  pageType?: 'country' | 'salary-location' | 'salary-city'
 }
 
 /**
@@ -199,6 +202,11 @@ export function isPhaseIndexable(ctx: IndexabilityContext): boolean {
     countryCode &&
     isSalaryLocationReleased(countryCode, ctx.citySlug ?? null)
   ) {
+    return true
+  }
+
+  // City salary hubs, released with their country's city pages.
+  if (ctx.pageType === 'salary-city' && countryCode && ctx.citySlug && isSalaryLocationReleased(countryCode, ctx.citySlug)) {
     return true
   }
 

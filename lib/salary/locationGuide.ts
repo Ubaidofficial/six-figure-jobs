@@ -46,7 +46,11 @@ export type LocationSalaryGuide = {
 
 const num = (v: bigint | number | null): number | null => (v == null ? null : Number(v))
 
-function groupMedians(entries: Array<{ name: string | null; slug: string | null; value: number }>): GroupSalary[] {
+/** Median per group (city, company, role) of at least 2 listings, most listings first, at most `limit` rows. */
+export function groupMedians(
+  entries: Array<{ name: string | null; slug: string | null; value: number }>,
+  limit: number = MAX_ROWS,
+): GroupSalary[] {
   const groups = new Map<string, { name: string; slug: string; values: number[] }>()
   for (const e of entries) {
     if (!e.name || !e.slug || looksLikeIdName(e.name) || looksLikeIdName(e.slug)) continue // never publish an ATS id
@@ -58,7 +62,7 @@ function groupMedians(entries: Array<{ name: string | null; slug: string | null;
     .filter((g) => g.values.length >= MIN_GROUP_LISTINGS)
     .map((g) => ({ name: g.name, slug: g.slug, count: g.values.length, median: percentile([...g.values].sort((a, b) => a - b), 0.5) }))
     .sort((a, b) => b.count - a.count || b.median - a.median || a.name.localeCompare(b.name))
-    .slice(0, MAX_ROWS)
+    .slice(0, limit)
 }
 
 /** Pure: listings (all in `currency`) to the guide. */

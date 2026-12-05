@@ -231,9 +231,33 @@ describe('salary pages by country and city, by released batch', () => {
     __clearMemoForTests()
     expect(await batchPaths(2)).toEqual(['/salary/data-engineer/united-kingdom']) // country pages; its cities come in 5
     expect(await batchPaths(4)).toEqual(['/salary/data-engineer/united-states'])
-    expect(await batchPaths(5)).toEqual(['/salary/data-engineer/united-kingdom/london'])
-    expect(await batchPaths(6)).toEqual(['/salary/data-engineer/united-states/new-york'])
+    expect(await batchPaths(5)).toEqual(['/salary/data-engineer/united-kingdom/london', '/salary/city/london'])
+    expect(await batchPaths(6)).toEqual(['/salary/data-engineer/united-states/new-york', '/salary/city/new-york'])
     expect(await batchPaths(99)).toEqual([])
+  })
+
+  it('lists a curated city hub with its city pages once the city has 5 listings over every role', async () => {
+    mockDb({}, {
+      salaryGroups: [
+        { roleSlug: 'software-engineer', citySlug: 'madrid', count: 2, latest: NEWER },
+        { roleSlug: 'data-engineer', citySlug: 'madrid', count: 2 },
+        { roleSlug: 'other', citySlug: 'madrid', count: 1 }, // counts toward the hub, as the hub page counts it
+        { roleSlug: 'data-engineer', citySlug: 'barcelona', count: 4 },
+        { roleSlug: 'data-engineer', citySlug: 'madrid-area', count: 9 }, // not curated: no hub
+        { roleSlug: 'data-engineer', citySlug: 'london', count: 9, country: 'GB' },
+      ],
+    })
+    const entries = await collectSalaryLocationBatchEntries(1)
+    const p = paths(entries)
+    expect(p).toContain('/salary/city/madrid')
+    expect(entries.find((e) => e.path === '/salary/city/madrid')?.lastmod).toEqual(NEWER)
+    expect(p).not.toContain('/salary/city/barcelona') // 4
+    expect(p).not.toContain('/salary/city/madrid-area')
+    expect(p).not.toContain('/salary/city/london') // its country's city batch is 5
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '6'
+    __clearMemoForTests()
+    expect(await batchPaths(2)).not.toContain('/salary/city/london') // country batch: no hubs
+    expect(await batchPaths(5)).toContain('/salary/city/london')
   })
 
   it('keeps salary pages out of the hubs sitemap (each batch has its own file)', async () => {

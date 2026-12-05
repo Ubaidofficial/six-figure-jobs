@@ -122,6 +122,19 @@ describe('isPhaseIndexable', () => {
     delete process.env.SALARY_LOCATION_RELEASED_BATCH
   })
 
+  it('releases a city salary hub with its country\'s city pages, curated cities only', () => {
+    setPhase('1')
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+    const hub = (countryCode: string, citySlug: string | null) => isPhaseIndexable({ pageType: 'salary-city', countryCode, citySlug })
+    expect(hub('ES', 'madrid')).toBe(true)
+    expect(hub('ES', 'valencia')).toBe(false) // not curated
+    expect(hub('ES', null)).toBe(false)
+    expect(hub('GB', 'london')).toBe(false) // batch 5
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '5'
+    expect(hub('GB', 'london')).toBe(true)
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+  })
+
   it('allows everything in phase 2+', () => {
     setPhase('2')
     expect(isPhaseIndexable({ roleSlug: 'anything', countryCode: 'JP' })).toBe(true)

@@ -119,10 +119,12 @@ export async function collectSalaryLocationBatchEntries(batch: number, now: numb
       const [code, part] = key.split(':')
       const city = part === 'cities'
       const pages = await salaryLocationPagesForCountry(code, countryCodeToSlug(code) ?? code.toLowerCase())
-      // "/salary/<role>/<country>" splits into 4 parts, a city page into 5; only curated cities are released.
+      // "/salary/<role>/<country>" splits into 4 parts, a city page into 5, a city hub is "/salary/city/<city>"; city
+      // pages and hubs go with the country's city batch, and only curated cities are released.
       entries.push(
         ...pages.filter((e) => {
-          const citySlug = e.path.split('/')[4]
+          const parts = e.path.split('/')
+          const citySlug = parts[2] === 'city' ? parts[3] : parts[4]
           return city ? !!citySlug && isCuratedCity(code, citySlug) : !citySlug
         }),
       )
@@ -134,7 +136,8 @@ export async function collectSalaryLocationBatchEntries(batch: number, now: numb
 /**
  * Every /salary/<role>/<countrySlug>[/<city>] page of one country that clears its listing gate, released or not (the
  * caller applies the release rules; scripts/auditSalaryLocationPages.ts counts them all). A city page is listed only
- * with its country page, which always has at least as many listings.
+ * with its country page, which always has at least as many listings. Then the city hubs, /salary/city/<city>, of the
+ * country's curated cities (the only ones that have one), counted over every role as the hub page counts them.
  */
 export async function salaryLocationPagesForCountry(countryCode: string, countrySlug: string): Promise<SitemapEntry[]> {
   const entries: SitemapEntry[] = []
@@ -170,6 +173,18 @@ export async function salaryLocationPagesForCountry(countryCode: string, country
     for (const [citySlug, city] of [...cities.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       if (isSalaryRoleLocationPageIndexable(city.count)) entries.push({ path: `${path}/${citySlug}`, lastmod: city.latest })
     }
+  }
+  const hubs = new Map<string, { count: number; latest: Date | null }>()
+  for (const g of groups) {
+    if (!g.citySlug || !isCuratedCity(countryCode, g.citySlug)) continue
+    const hub = hubs.get(g.citySlug) ?? { count: 0, latest: null }
+    hub.count += g._count._all
+    const at = g._max.createdAt
+    if (at && (!hub.latest || at > hub.latest)) hub.latest = at
+    hubs.set(g.citySlug, hub)
+  }
+  for (const [citySlug, hub] of [...hubs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (isSalaryRoleLocationPageIndexable(hub.count)) entries.push({ path: `/salary/city/${citySlug}`, lastmod: hub.latest })
   }
   return entries
 }
