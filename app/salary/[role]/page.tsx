@@ -403,7 +403,7 @@ export default async function SalaryRolePage(props: PageProps) {
         </div>
       </div>
 
-      <RoleSalarySections roleName={roleName} bandLabel={bandLabel} guide={guide} />
+      <RoleSalarySections roleSlug={roleSlug} roleName={roleName} bandLabel={bandLabel} guide={guide} />
 
       <PageSection
         title="Explore related high-paying pages"

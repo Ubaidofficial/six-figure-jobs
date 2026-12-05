@@ -54,12 +54,21 @@ type Pseo = {
   levels?: Record<string, number>
   combos?: Record<string, number> // `${role}/${skill|city}`
   roleGroups?: Array<{ roleSlug: string | null; count: number }>
+  /** Spain's salary listings by role and city (the grouped query of collectSalaryLocationEntries). */
+  salaryGroups?: Array<{ roleSlug: string | null; citySlug: string | null; count: number; latest?: Date }>
 }
 
 /** counts[role] = { jobs, salary, remote }; pseo = counts for the skill / city / level / role x skill pages */
 function mockDb(counts: Record<string, { jobs: number; salary: number; remote: number }>, pseo: Pseo = {}) {
-  groupBy.mockResolvedValue(
-    (pseo.roleGroups ?? []).map((g) => ({ roleSlug: g.roleSlug, _count: { _all: g.count }, _max: { createdAt: ROLE_LATEST } })),
+  groupBy.mockImplementation(async ({ by }: { by: string[] }) =>
+    by.includes('citySlug')
+      ? (pseo.salaryGroups ?? []).map((g) => ({
+          roleSlug: g.roleSlug,
+          citySlug: g.citySlug,
+          _count: { _all: g.count },
+          _max: { createdAt: g.latest ?? ROLE_LATEST },
+        }))
+      : (pseo.roleGroups ?? []).map((g) => ({ roleSlug: g.roleSlug, _count: { _all: g.count }, _max: { createdAt: ROLE_LATEST } })),
   )
   aggregate.mockImplementation(async ({ where, _count }: { where: any; _count?: unknown }) => {
     if (!_count) return { _max: { createdAt: LATEST } } // newest job overall
@@ -145,6 +154,55 @@ describe('collectEvergreenEntries (phase 1)', () => {
     expect(aggregate.mock.calls.length).toBe(calls)
     await collectEvergreenEntries(1_000 + 61 * 60 * 1000)
     expect(aggregate.mock.calls.length).toBeGreaterThan(calls)
+  })
+})
+
+describe('Spain salary pages in the hubs sitemap (phase 1)', () => {
+  beforeEach(() => {
+    __resetEvergreenSitemapCacheForTests()
+    aggregate.mockReset()
+    groupBy.mockReset()
+    process.env.INDEXING_PHASE = '1'
+    delete process.env.SEO_INDEXATION_PHASE
+  })
+
+  const NEWER = new Date('2026-12-04T09:00:00.000Z')
+  const salaryPaths = async () => paths(await collectEvergreenEntries(1)).filter((x) => /^\/salary\/[^/]+\/./.test(x))
+
+  it('lists a country page and its city pages once each has 5 listings, for any canonical role', async () => {
+    mockDb({}, {
+      salaryGroups: [
+        { roleSlug: 'seo-manager', citySlug: 'madrid', count: 4, latest: NEWER },
+        { roleSlug: 'seo-manager', citySlug: 'barcelona', count: 2 },
+        { roleSlug: 'software-engineer', citySlug: 'madrid', count: 3 },
+        // Counted for /salary/software-engineer like the page does (roleSlug containing the role).
+        { roleSlug: 'senior-software-engineer', citySlug: 'madrid', count: 2 },
+        { roleSlug: 'software-engineer', citySlug: null, count: 1 },
+      ],
+    })
+    const p = await salaryPaths()
+    expect(p).toContain('/salary/seo-manager/spain') // 6 listings; not a phase-1 role
+    expect(p).not.toContain('/salary/seo-manager/spain/madrid') // 4
+    expect(p).not.toContain('/salary/seo-manager/spain/barcelona') // 2
+    expect(p).toContain('/salary/software-engineer/spain') // 6
+    expect(p).toContain('/salary/software-engineer/spain/madrid') // 5
+    const seo = (await collectEvergreenEntries(1)).find((e) => e.path === '/salary/seo-manager/spain')
+    expect(seo?.lastmod).toEqual(NEWER) // the newest of its own listings, so the entry moves when one is added
+  })
+
+  it('lists nothing below 5 listings, and never a non-canonical role or an id as a city', async () => {
+    mockDb({}, {
+      salaryGroups: [
+        { roleSlug: 'seo-manager', citySlug: 'madrid', count: 4 },
+        { roleSlug: 'chief-vibes-officer', citySlug: 'madrid', count: 50 },
+        { roleSlug: 'data-engineer', citySlug: '9c26369c-d400-4eb7-a9b3-ab8f6469f9e8', count: 5 },
+      ],
+    })
+    const p = await salaryPaths()
+    expect(p).not.toContain('/salary/seo-manager/spain')
+    expect(p.some((x) => x.includes('chief-vibes-officer'))).toBe(false)
+    expect(p).toContain('/salary/data-engineer/spain')
+    expect(p.some((x) => x.includes('9c26369c'))).toBe(false)
   })
 })
 
