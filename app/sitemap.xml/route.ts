@@ -7,6 +7,7 @@ import { hasCountrySitemapEntries } from '../../lib/seo/countrySitemap'
 import { getLatestBlogUpdate, getLatestJobUpdate } from '../../lib/seo/evergreenSitemap'
 import { shouldAdvertiseSitemapFamily } from '../../lib/seo/sitemapPolicy'
 import { getReleasedBatchNumbers } from '../../lib/seo/pseoBatches'
+import { getReleasedSalaryLocationBatchNumbers } from '../../lib/seo/salaryLocationBatches'
 import { isPseoUnlockEnabled } from '../../lib/seo/pseoUnlock'
 import { GET as getJobsIndex } from '../sitemap-jobs.xml/route'
 import { GET as getCompanyIndex } from '../sitemap-company.xml/route'
@@ -15,6 +16,7 @@ import { GET as getHubsSitemap } from '../sitemap-hubs.xml/route'
 import { GET as getSalarySitemap } from '../sitemap-salary.xml/route'
 import { GET as getCountrySitemap } from '../sitemap-country.xml/route'
 import { GET as getBatchSitemap } from '../sitemap-batch/[batch]/route'
+import { GET as getSalaryBatchSitemap } from '../sitemap-salary-batch/[batch]/route'
 import { newestLastmod, sitemapDate } from '../../lib/seo/lastmod'
 import { buildSitemapMetaComment, buildSitemapMetaHeaders } from '../../lib/seo/sitemapResponseMeta'
 
@@ -58,6 +60,8 @@ function buildAdvertisedSitemaps(): string[] {
     'sitemap-hubs.xml',
     // Released pSEO batches only (each is its own file so Search Console reports coverage per batch).
     ...(isPseoUnlockEnabled() ? getReleasedBatchNumbers().map((n) => `sitemap-batch/${n}.xml`) : []),
+    // Salary pages by country and city, one file per released batch (lib/seo/salaryLocationBatches.ts).
+    ...getReleasedSalaryLocationBatchNumbers().map((n) => `sitemap-salary-batch/${n}.xml`),
     ...(shouldAdvertiseSitemapFamily('salary') ? ['sitemap-salary.xml'] : []),
     ...(shouldAdvertiseSitemapFamily('city') ? ['sitemap-city.xml'] : []),
     ...(shouldAdvertiseSitemapFamily('remote') ? ['sitemap-remote.xml'] : []),
@@ -84,6 +88,9 @@ async function ownLastmod(path: string): Promise<string | null> {
     else if (path.startsWith('sitemap-batch/')) {
       const batch = path.slice('sitemap-batch/'.length)
       res = await getBatchSitemap(new Request(`${SITE_URL}/${path}`), { params: Promise.resolve({ batch }) })
+    } else if (path.startsWith('sitemap-salary-batch/')) {
+      const batch = path.slice('sitemap-salary-batch/'.length)
+      res = await getSalaryBatchSitemap(new Request(`${SITE_URL}/${path}`), { params: Promise.resolve({ batch }) })
     }
     if (!res || res.status !== 200) return null
     return newestLastmod(await res.text())
@@ -92,7 +99,7 @@ async function ownLastmod(path: string): Promise<string | null> {
   }
 }
 
-const OWN_DATE_PATHS = /^(sitemap-(hubs|salary|country)\.xml|sitemap-batch\/)/
+const OWN_DATE_PATHS = /^(sitemap-(hubs|salary|country)\.xml|sitemap-(salary-)?batch\/)/
 
 async function buildIndex(): Promise<Response> {
   // `lastmod` must be the day the child's content last changed, not the time of this request: Google stops trusting

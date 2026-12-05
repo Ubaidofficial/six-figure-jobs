@@ -14,6 +14,8 @@
 //
 // Env var: `INDEXING_PHASE` (default 1). Set to 2 or 3 to expand.
 
+import { isSalaryLocationReleased, isSalaryLocationRole } from './salaryLocationBatches'
+
 export type IndexingPhase = 1 | 2 | 3
 
 function readPhaseFromEnv(): IndexingPhase {
@@ -73,11 +75,9 @@ export const PHASE_1_ROLE_SLUGS = new Set<string>([
 // Top country codes (ISO-2) where we have meaningful job volume.
 export const PHASE_1_COUNTRY_CODES = new Set<string>(['US', 'GB', 'CA', 'DE', 'AU'])
 
-// Countries whose salary pages (/salary/<role>/<country> and /salary/<role>/<country>/<city>) are indexable in phase 1
-// for every canonical role, not only the Phase 1 roles (owner's decision, 2026-12-05: Spain, for searches like "SEO
-// salary in Spain/Madrid/Barcelona"). Each page still needs MIN_SALARY_ROLE_LOCATION_INDEXABLE_JOBS listings, and the
-// hubs sitemap lists exactly those pages (lib/seo/evergreenSitemap.ts).
-export const SALARY_LOCATION_COUNTRY_CODES = new Set<string>(['ES'])
+// Salary pages by country and city (/salary/<role>/<country>[/<city>]) for every canonical role are released in batches
+// by country (lib/seo/salaryLocationBatches.ts; Spain first, owner's decision 2026-12-05). Each page still needs
+// MIN_SALARY_ROLE_LOCATION_INDEXABLE_JOBS listings, and each batch's sitemap lists exactly those pages.
 
 // Pillar hub paths that should always be indexable, regardless of phase.
 // These are the entry points that funnel crawl budget into the rest of the site.
@@ -162,6 +162,8 @@ export function buildPhase1SilencedSitemapResponse(family: string): Response {
 export type IndexabilityContext = {
   roleSlug?: string | null
   countryCode?: string | null
+  /** The city of a /salary/<role>/<country>/<city> page (its city pages are released apart from its country pages). */
+  citySlug?: string | null
   pathname?: string | null
   /** 'country' for /jobs/location/<country> listing pages; 'salary-location' for /salary/<role>/<country>[/<city>]. */
   pageType?: 'country' | 'salary-location'
@@ -189,8 +191,14 @@ export function isPhaseIndexable(ctx: IndexabilityContext): boolean {
     return true
   }
 
-  // Salary pages for any role in the countries released for them.
-  if (ctx.pageType === 'salary-location' && roleSlug && countryCode && SALARY_LOCATION_COUNTRY_CODES.has(countryCode)) {
+  // Salary pages for any role in a country (or its cities) whose batch is released.
+  if (
+    ctx.pageType === 'salary-location' &&
+    roleSlug &&
+    isSalaryLocationRole(roleSlug) &&
+    countryCode &&
+    isSalaryLocationReleased(countryCode, ctx.citySlug ?? null)
+  ) {
     return true
   }
 

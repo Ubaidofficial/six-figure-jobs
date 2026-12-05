@@ -263,7 +263,13 @@ export async function generateMetadata({
   const allowIndex =
     !ctx.bandSlug &&
     isSalaryRoleLocationPageIndexable(guide.count) &&
-    isPhaseIndexable({ roleSlug: ctx.roleSlug, countryCode: ctx.countryCode, pathname: ctx.basePath, pageType: 'salary-location' })
+    isPhaseIndexable({
+      roleSlug: ctx.roleSlug,
+      countryCode: ctx.countryCode,
+      citySlug: ctx.citySlug,
+      pathname: ctx.basePath,
+      pageType: 'salary-location',
+    })
 
   return {
     title,
