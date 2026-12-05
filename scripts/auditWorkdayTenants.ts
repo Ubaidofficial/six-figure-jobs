@@ -5,7 +5,9 @@
 // only when the job API turns them down, because that page is the request Workday answered 429 most often. A job's
 // externalId is "<tenant>:<requisition id>", so if a careers page ever named another tenant than the URL's host, its
 // jobs would get new ids and be stored twice. This counts stored Workday jobs whose externalId tenant differs from the
-// host label of their own link, and those whose link names another site than the company's ATS URL. Every statement is a
+// host of the board's ATS URL (and of their own link, which may be a custom domain), and those whose link names another
+// site than the company's ATS URL (the link is Workday's own externalUrl when it sends one, so a case difference there
+// is not ours). Every statement is a
 // SELECT in a READ ONLY transaction.
 //
 //   npx tsx scripts/auditWorkdayTenants.ts
@@ -28,15 +30,19 @@ async function main() {
       )
       SELECT 'all Workday jobs' AS kind, count(*) AS jobs, count(DISTINCT "companyId") AS companies, NULL AS example FROM w
       UNION ALL
+      SELECT 'ids with no tenant (older format, not compared below)', count(*), count(DISTINCT "companyId"), min("externalId")
+             FROM w WHERE position(':' IN "externalId") = 0
+      UNION ALL
       SELECT 'externalId tenant differs from link host (exact)', count(*), count(DISTINCT "companyId"),
-             min("externalId" || ' <- ' || url) FROM w WHERE id_tenant <> host_label
+             min("externalId" || ' <- ' || url) FROM w WHERE id_tenant <> host_label AND position(':' IN "externalId") > 0
       UNION ALL
       SELECT 'externalId tenant differs from link host (ignoring case)', count(*), count(DISTINCT "companyId"),
-             min("externalId" || ' <- ' || url) FROM w WHERE lower(id_tenant) <> host_label
+             min("externalId" || ' <- ' || url) FROM w WHERE lower(id_tenant) <> host_label AND position(':' IN "externalId") > 0
       UNION ALL
-      SELECT 'externalId tenant differs from ATS URL host', count(*), count(DISTINCT "companyId"),
+      SELECT 'externalId tenant differs from ATS URL host (the one this change uses)', count(*), count(DISTINCT "companyId"),
              min("externalId" || ' <- ' || "atsUrl") FROM w
              WHERE id_tenant <> lower(substring("atsUrl" FROM '^https?://([^./]+)\\.')) AND "atsUrl" NOT LIKE '%/wday/cxs/%'
+               AND position(':' IN "externalId") > 0
       UNION ALL
       SELECT 'link site differs from ATS URL site', count(*), count(DISTINCT "companyId"),
              min(url || ' <- ' || "atsUrl") FROM w WHERE url_site <> ats_site AND "atsUrl" NOT LIKE '%/wday/cxs/%'
