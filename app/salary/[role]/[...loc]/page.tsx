@@ -18,7 +18,7 @@ import { isSalaryRoleLocationPageIndexable } from '../../../../lib/seo/indexabil
 import { isPhaseIndexable } from '../../../../lib/seo/indexingPhase'
 import { isCuratedCity } from '../../../../lib/seo/salaryLocationBatches'
 import { inferCurrencyFromCountryCode } from '../../../../lib/normalizers/salary'
-import { countryName } from '../../../../lib/location/country'
+import { countryName, normalizeCountryCode } from '../../../../lib/location/country'
 import { loadLocationSalaryGuide, locationGuideQuery, type LocationSalaryGuide } from '../../../../lib/salary/locationGuide'
 import { buildLocationAnswer, buildLocationFaq, buildLocationMetaDescription, withArticle } from '../../../../lib/salary/locationGuideContent'
 import { OBSERVATION_WINDOW_DAYS, describeAllPay, loadBelowFloorPay, summarizeAllPay, type AllPayFigures } from '../../../../lib/salary/payObservations'
@@ -99,10 +99,11 @@ function normalizeLocationSegments(loc: string[]): {
   if (!rawCountry) return null
 
   // A code ("es", "in") or a salary slug ("spain", "india"); the code redirects to the slug (salaryCountrySlug), so every
-  // country with listings has its page by name (2026-12-05).
+  // country with listings has its page by name (2026-12-05). A code must be a real ISO code: "zz" used to render a
+  // noindex "Salary in ZZ" page with 200, not a 404.
   const countryCode =
     rawCountry.length === 2
-      ? rawCountry.toUpperCase()
+      ? normalizeCountryCode(rawCountry)
       : salaryCountrySlugToCode(rawCountry)
   if (!countryCode) return null
 
