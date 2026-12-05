@@ -40,6 +40,10 @@ on:
         description: "ATS scraper concurrency (1-12)"
         required: false
         default: "10"
+      workday_retry_since:
+        description: "Only retry the Workday boards refused with 429 since this UTC time (e.g. 2026-12-05T00:00:00Z); skips the scrape"
+        required: false
+        default: ""
 
 concurrency:
   group: daily-scrape
@@ -53,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
 
-    if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
+    if: (github.event_name == 'schedule' || github.ref == 'refs/heads/main') && !inputs.workday_retry_since
 
     outputs:
       started_at: ${{ steps.prep.outputs.started_at }}
@@ -286,11 +290,11 @@ jobs:
   # The Workday boards refused with HTTP 429 during the scrape, once more from a new runner (another address). It runs
   # after the whole scrape job, also when a later step of it failed, so its new jobs miss that run's location repair and
   # slices until the next run (they get their short id at ingest). A new runner usually has another address; GitHub does
-  # not promise it.
+  # not promise it. A manual run with workday_retry_since (from main) runs this job alone, for the boards refused since then.
   workday-retry:
     name: Retry Workday boards refused with 429
     needs: scrape
-    if: ${{ !cancelled() && needs.scrape.outputs.started_at != '' && needs.scrape.outputs.dry_run != 'true' && needs.scrape.outputs.mode != 'boards' }}
+    if: ${{ !cancelled() && ((inputs.workday_retry_since != '' && github.ref == 'refs/heads/main') || (needs.scrape.result != 'skipped' && needs.scrape.outputs.started_at != '' && needs.scrape.outputs.dry_run != 'true' && needs.scrape.outputs.mode != 'boards')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -326,11 +330,12 @@ jobs:
         env:
           ATS_BUDGET_MINUTES: "40"
           PRISMA_CONNECTION_LIMIT: "10"
+          RETRY_SINCE: ${{ inputs.workday_retry_since || needs.scrape.outputs.started_at }}
         run: |
           set -euo pipefail
           echo "runner IP: $(curl -s --max-time 10 https://api.ipify.org || echo unknown)"
           npx tsx scripts/dailyScrapeV2.ts --ats-concurrency=5 \
-            "--retry-workday-429-since=${{ needs.scrape.outputs.started_at }}" | tee /tmp/workday-retry.log
+            "--retry-workday-429-since=$RETRY_SINCE" | tee /tmp/workday-retry.log
 
       - name: Upload retry logs
         if: always()
