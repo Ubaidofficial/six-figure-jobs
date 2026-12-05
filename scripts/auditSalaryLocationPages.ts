@@ -10,6 +10,7 @@ import { appendFileSync } from 'node:fs'
 
 import { countryName } from '../lib/location/country'
 import { countryCodeToSlug } from '../lib/seo/countrySlug'
+import { getSalaryLocationBatch, isCuratedCity } from '../lib/seo/salaryLocationBatches'
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
@@ -28,16 +29,19 @@ async function main() {
       .filter((c): c is typeof c & { countryCode: string } => !!c.countryCode)
       .sort((a, b) => b._count._all - a._count._all)
       .slice(0, top)
-    out.push('| # | Country | Live jobs | Slug | Listings at local floor (country pages) | Country pages | City pages | Top cities (pages) |')
-    out.push('|---|---|---|---|---|---|---|---|')
+    out.push('| # | Country | Live jobs | Slug | Listings at local floor | Country pages (batch) | City pages | Curated city pages (batch) | Top cities (pages) |')
+    out.push('|---|---|---|---|---|---|---|---|---|')
     let totalCountry = 0
     let totalCity = 0
+    let totalCurated = 0
     for (const [i, c] of countries.entries()) {
       const code = c.countryCode.toUpperCase()
       const slug = countryCodeToSlug(code)
       const pages = await salaryLocationPagesForCountry(code, slug ?? code.toLowerCase())
       const countryPages = pages.filter((p) => p.path.split('/').length === 4)
       const cityPages = pages.filter((p) => p.path.split('/').length === 5)
+      const curated = cityPages.filter((p) => isCuratedCity(code, p.path.split('/')[4])).length
+      const batch = (city: boolean) => getSalaryLocationBatch(code, city) ?? '-'
       const cityCounts = new Map<string, number>()
       for (const p of cityPages) cityCounts.set(p.path.split('/')[4], (cityCounts.get(p.path.split('/')[4]) ?? 0) + 1)
       const topCities = [...cityCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([s, n]) => `${s} ${n}`)
@@ -46,11 +50,12 @@ async function main() {
       })
       totalCountry += countryPages.length
       totalCity += cityPages.length
+      totalCurated += curated
       out.push(
-        `| ${i + 1} | ${countryName(code) ?? code} (${code}) | ${c._count._all} | ${slug ?? '(none)'} | ${floorListings} | ${countryPages.length} | ${cityPages.length} | ${topCities.join(', ')} |`,
+        `| ${i + 1} | ${countryName(code) ?? code} (${code}) | ${c._count._all} | ${slug ?? '(none)'} | ${floorListings} | ${countryPages.length} (${batch(false)}) | ${cityPages.length} | ${curated} (${batch(true)}) | ${topCities.join(', ')} |`,
       )
     }
-    out.push('', `Total: ${totalCountry} country pages and ${totalCity} city pages across ${countries.length} countries.`)
+    out.push('', `Total: ${totalCountry} country pages and ${totalCity} city pages (${totalCurated} in curated cities) across ${countries.length} countries.`)
   } finally {
     await prisma.$disconnect()
   }

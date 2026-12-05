@@ -7,8 +7,7 @@
 //   /salary/<role>  >= 1 live $100k+ posting                                     (app/salary/[role]/page.tsx)
 //   /remote/<role>  isTier1Role && isRemoteRolePageIndexable && isPhaseIndexable (app/remote/[role]/page.tsx)
 //   pSEO hubs       count >= PSEO hub / role threshold (lib/seo/pseoUnlock.ts), same counts as their pages
-//   /salary/<role>/<country>[/<city>]  SALARY_LOCATION_COUNTRY_CODES, canonical role, >= 5 listings at the local floor
-//                   (app/salary/[role]/[...loc]/page.tsx)
+// (/salary/<role>/<country>[/<city>] are served by released batch: collectSalaryLocationBatchEntries.)
 // `lastmod` is the newest job update behind the page (not the request time), so it only moves when content does.
 
 import { prisma } from '../prisma'
@@ -23,7 +22,9 @@ import { looksLikeIdName } from '../companies/repairCompanyName'
 import { locationGuideQuery } from '../salary/locationGuide'
 import { countryCodeToSlug } from './countrySlug'
 import { isCityPageIndexable, isRemoteRolePageIndexable, isSalaryRoleLocationPageIndexable } from './indexabilityGates'
-import { PHASE_1_ROLE_SLUGS, SALARY_LOCATION_COUNTRY_CODES, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
+import { PHASE_1_ROLE_SLUGS, isPhaseIndexable, isPhase2OrLater } from './indexingPhase'
+import { SALARY_LOCATION_BATCHES, getReleasedSalaryLocationBatch, isCuratedCity } from './salaryLocationBatches'
+import { memoAsync } from '../cache/memo'
 import { CITY_TARGETS, LEVEL_TARGETS, SKILL_TARGETS } from './pseoTargets'
 import {
   PSEO_COMBO_SITEMAP_MIN_JOBS,
@@ -102,23 +103,32 @@ async function collectRoleEntries(role: string): Promise<SitemapEntry[]> {
 }
 
 /**
- * /salary/<role>/<country> and /salary/<role>/<country>/<city> for the countries in SALARY_LOCATION_COUNTRY_CODES, for
- * every canonical role whose page clears its listing gate. One grouped query per country, read with the page's own
- * filter (locationGuideQuery: the country's currency and local pay floor) and its role match (roleSlug equal to OR
- * containing the role), so a page is listed exactly when its count is the one its robots tag uses. `lastmod` is the
- * newest of those listings, so the entry moves when one is added and Google re-crawls the page.
+ * The pages of one released salary batch (served at /sitemap-salary-batch/<n>.xml): for each country in it, its country
+ * pages or its city pages that clear the listing gate, every canonical role. Empty when the batch is not released, so
+ * an unreleased batch is never advertised. Each count uses the page's own filter and role match
+ * (salaryLocationPagesForCountry), so a page is listed exactly when its robots tag is `index`; `lastmod` is the newest
+ * of its own listings, so an entry moves when one is added. Kept for an hour and served stale while it refreshes; a
+ * failed count throws, so the last complete list stays in place (memoAsync never caches a failure).
  */
-export async function collectSalaryLocationEntries(): Promise<SitemapEntry[]> {
-  const entries: SitemapEntry[] = []
-  for (const countryCode of SALARY_LOCATION_COUNTRY_CODES) {
-    const countrySlug = countryCodeToSlug(countryCode)
-    if (!countrySlug) continue
-    for (const e of await salaryLocationPagesForCountry(countryCode, countrySlug)) {
-      const role = e.path.split('/')[2]
-      if (isPhaseIndexable({ roleSlug: role, countryCode, pathname: e.path, pageType: 'salary-location' })) entries.push(e)
+export async function collectSalaryLocationBatchEntries(batch: number, now: number = Date.now()): Promise<SitemapEntry[]> {
+  const keys = SALARY_LOCATION_BATCHES[batch - 1]
+  if (!keys || batch > getReleasedSalaryLocationBatch(now)) return []
+  return memoAsync(`salary-location-batch:${batch}`, CACHE_TTL_MS, async () => {
+    const entries: SitemapEntry[] = []
+    for (const key of keys) {
+      const [code, part] = key.split(':')
+      const city = part === 'cities'
+      const pages = await salaryLocationPagesForCountry(code, countryCodeToSlug(code) ?? code.toLowerCase())
+      // "/salary/<role>/<country>" splits into 4 parts, a city page into 5; only curated cities are released.
+      entries.push(
+        ...pages.filter((e) => {
+          const citySlug = e.path.split('/')[4]
+          return city ? !!citySlug && isCuratedCity(code, citySlug) : !citySlug
+        }),
+      )
     }
-  }
-  return entries
+    return entries
+  })
 }
 
 /**
@@ -370,15 +380,7 @@ export async function collectEvergreenEntriesWithStatus(
     }
   }
   const dataPageEntries = complete ? await collectDataPageEntries(latestJob) : []
-  let salaryLocationEntries: SitemapEntry[] = []
-  if (complete) {
-    try {
-      salaryLocationEntries = await collectSalaryLocationEntries()
-    } catch {
-      complete = false
-    }
-  }
-  const result = [...entries, ...roleEntries, ...dataPageEntries, ...salaryLocationEntries]
+  const result = [...entries, ...roleEntries, ...dataPageEntries]
 
   // Only cache a complete result; a database blip must not freeze a thin sitemap for an hour.
   if (complete) cache = { at: now, entries: result }

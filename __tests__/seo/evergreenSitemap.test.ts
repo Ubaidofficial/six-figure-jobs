@@ -2,7 +2,9 @@ import {
   __resetEvergreenSitemapCacheForTests,
   collectEvergreenEntries,
   collectPseoBatchEntries,
+  collectSalaryLocationBatchEntries,
 } from '../../lib/seo/evergreenSitemap'
+import { __clearMemoForTests } from '../../lib/cache/memo'
 
 const aggregate = jest.fn()
 const groupBy = jest.fn()
@@ -28,8 +30,10 @@ jest.mock('../../lib/jobs/queryJobs', () => ({
     skillSlugs?: string[]
     citySlug?: string
     experienceLevel?: string
+    countryCode?: string
   }) => ({
     kind: input.remoteOnly ? 'remote' : 'jobs',
+    country: input.countryCode,
     role: input.roleSlugs?.[0],
     skill: input.skillSlugs?.[0],
     city: input.citySlug,
@@ -54,15 +58,15 @@ type Pseo = {
   levels?: Record<string, number>
   combos?: Record<string, number> // `${role}/${skill|city}`
   roleGroups?: Array<{ roleSlug: string | null; count: number }>
-  /** Spain's salary listings by role and city (the grouped query of collectSalaryLocationEntries). */
-  salaryGroups?: Array<{ roleSlug: string | null; citySlug: string | null; count: number; latest?: Date }>
+  /** Salary listings by role and city (the grouped query of salaryLocationPagesForCountry); country defaults to ES. */
+  salaryGroups?: Array<{ roleSlug: string | null; citySlug: string | null; count: number; latest?: Date; country?: string }>
 }
 
 /** counts[role] = { jobs, salary, remote }; pseo = counts for the skill / city / level / role x skill pages */
 function mockDb(counts: Record<string, { jobs: number; salary: number; remote: number }>, pseo: Pseo = {}) {
-  groupBy.mockImplementation(async ({ by }: { by: string[] }) =>
+  groupBy.mockImplementation(async ({ by, where }: { by: string[]; where: { country?: string } }) =>
     by.includes('citySlug')
-      ? (pseo.salaryGroups ?? []).map((g) => ({
+      ? (pseo.salaryGroups ?? []).filter((g) => (g.country ?? 'ES') === where.country).map((g) => ({
           roleSlug: g.roleSlug,
           citySlug: g.citySlug,
           _count: { _all: g.count },
@@ -157,19 +161,25 @@ describe('collectEvergreenEntries (phase 1)', () => {
   })
 })
 
-describe('Spain salary pages in the hubs sitemap (phase 1)', () => {
+describe('salary pages by country and city, by released batch', () => {
   beforeEach(() => {
     __resetEvergreenSitemapCacheForTests()
+    __clearMemoForTests()
     aggregate.mockReset()
     groupBy.mockReset()
     process.env.INDEXING_PHASE = '1'
     delete process.env.SEO_INDEXATION_PHASE
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
+    delete process.env.SALARY_LOCATION_BATCH_SCHEDULE
+  })
+  afterAll(() => {
+    delete process.env.SALARY_LOCATION_RELEASED_BATCH
   })
 
   const NEWER = new Date('2026-12-04T09:00:00.000Z')
-  const salaryPaths = async () => paths(await collectEvergreenEntries(1)).filter((x) => /^\/salary\/[^/]+\/./.test(x))
+  const batchPaths = async (n: number) => paths(await collectSalaryLocationBatchEntries(n))
 
-  it('lists a country page and its city pages once each has 5 listings, for any canonical role', async () => {
+  it('batch 1 lists Spain: a country page and its city pages once each has 5 listings, for any canonical role', async () => {
     mockDb({}, {
       salaryGroups: [
         { roleSlug: 'seo-manager', citySlug: 'madrid', count: 4, latest: NEWER },
@@ -180,29 +190,53 @@ describe('Spain salary pages in the hubs sitemap (phase 1)', () => {
         { roleSlug: 'software-engineer', citySlug: null, count: 1 },
       ],
     })
-    const p = await salaryPaths()
+    const p = await batchPaths(1)
     expect(p).toContain('/salary/seo-manager/spain') // 6 listings; not a phase-1 role
     expect(p).not.toContain('/salary/seo-manager/spain/madrid') // 4
     expect(p).not.toContain('/salary/seo-manager/spain/barcelona') // 2
     expect(p).toContain('/salary/software-engineer/spain') // 6
     expect(p).toContain('/salary/software-engineer/spain/madrid') // 5
-    const seo = (await collectEvergreenEntries(1)).find((e) => e.path === '/salary/seo-manager/spain')
+    const seo = (await collectSalaryLocationBatchEntries(1)).find((e) => e.path === '/salary/seo-manager/spain')
     expect(seo?.lastmod).toEqual(NEWER) // the newest of its own listings, so the entry moves when one is added
   })
 
-  it('lists nothing below 5 listings, and never a non-canonical role or an id as a city', async () => {
+  it('lists nothing below 5 listings, never a non-canonical role, an id or an uncurated spelling as a city', async () => {
     mockDb({}, {
       salaryGroups: [
         { roleSlug: 'seo-manager', citySlug: 'madrid', count: 4 },
         { roleSlug: 'chief-vibes-officer', citySlug: 'madrid', count: 50 },
         { roleSlug: 'data-engineer', citySlug: '9c26369c-d400-4eb7-a9b3-ab8f6469f9e8', count: 5 },
+        { roleSlug: 'data-engineer', citySlug: 'madrid-area', count: 5 },
       ],
     })
-    const p = await salaryPaths()
+    const p = await batchPaths(1)
     expect(p).not.toContain('/salary/seo-manager/spain')
     expect(p.some((x) => x.includes('chief-vibes-officer'))).toBe(false)
     expect(p).toContain('/salary/data-engineer/spain')
-    expect(p.some((x) => x.includes('9c26369c'))).toBe(false)
+    expect(p.some((x) => x.includes('9c26369c') || x.includes('madrid-area'))).toBe(false)
+  })
+
+  it('serves a later batch only once it is released, and each batch only its own pages', async () => {
+    mockDb({}, {
+      salaryGroups: [
+        { roleSlug: 'data-engineer', citySlug: 'london', count: 5, country: 'GB' },
+        { roleSlug: 'data-engineer', citySlug: 'new-york', count: 5, country: 'US' },
+      ],
+    })
+    expect(await batchPaths(2)).toEqual([]) // default: only batch 1 is released
+    expect(await batchPaths(4)).toEqual([])
+    process.env.SALARY_LOCATION_RELEASED_BATCH = '6'
+    __clearMemoForTests()
+    expect(await batchPaths(2)).toEqual(['/salary/data-engineer/united-kingdom']) // country pages; its cities come in 5
+    expect(await batchPaths(4)).toEqual(['/salary/data-engineer/united-states'])
+    expect(await batchPaths(5)).toEqual(['/salary/data-engineer/united-kingdom/london'])
+    expect(await batchPaths(6)).toEqual(['/salary/data-engineer/united-states/new-york'])
+    expect(await batchPaths(99)).toEqual([])
+  })
+
+  it('keeps salary pages out of the hubs sitemap (each batch has its own file)', async () => {
+    mockDb({}, { salaryGroups: [{ roleSlug: 'data-engineer', citySlug: 'madrid', count: 5 }] })
+    expect(paths(await collectEvergreenEntries(1)).some((x) => /^\/salary\/[^/]+\/./.test(x))).toBe(false)
   })
 })
 
