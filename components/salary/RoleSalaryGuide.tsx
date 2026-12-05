@@ -4,7 +4,7 @@ import Link from '@/components/ui/Link'
 import { PageSection } from '@/components/seo/PageChrome'
 import { CountryFlag } from '@/components/ui/CountryFlag'
 import { countryName } from '@/lib/location/country'
-import { countryCodeToSlug } from '@/lib/seo/countrySlug'
+import { salaryCountrySlug } from '@/lib/seo/countrySlug'
 import { formatPay, levelLabel } from '@/lib/salary/roleGuideContent'
 import type { RoleSalaryGuide } from '@/lib/salary/roleGuide'
 
@@ -124,8 +124,8 @@ export function RoleSalarySections({
               <span className="inline-flex items-center gap-2">
                 <CountryFlag code={c.countryCode} />
                 {/* Each country's own salary page, with its cities, levels and employers. */}
-                {countryCodeToSlug(c.countryCode) ? (
-                  <Link href={`/salary/${roleSlug}/${countryCodeToSlug(c.countryCode)}`} className="text-primary hover:underline">
+                {salaryCountrySlug(c.countryCode) ? (
+                  <Link href={`/salary/${roleSlug}/${salaryCountrySlug(c.countryCode)}`} className="text-primary hover:underline">
                     {countryName(c.countryCode) ?? c.countryCode}
                   </Link>
                 ) : (

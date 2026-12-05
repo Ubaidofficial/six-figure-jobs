@@ -812,3 +812,28 @@ model ApplyClickWeekly {
   @@unique([weekStart, dimension, key])
   @@index([dimension, key, weekStart])
 }
+
+// Pay a posting states that is BELOW the published floor (lib/jobs/salaryPublicationGate.ts): its job is never stored or
+// listed, but its pay is kept here so the salary pages can describe every posting with stated pay, not only the top of the
+// market (lib/salary/payObservations.ts; owner's choice "A now and B after", 2026-12-04). One row per posting (source +
+// externalId); lastSeenAt moves each time a scrape sees it again. Yearly pay only, in the posting's own currency. No
+// foreign key (see JobLifecycle).
+model PayObservation {
+  id              String   @id @default(cuid())
+  source          String
+  externalId      String
+  companyId       String?
+  title           String
+  roleSlug        String?
+  countryCode     String?
+  citySlug        String?
+  currency        String
+  minAnnual       BigInt
+  maxAnnual       BigInt?
+  experienceLevel String?
+  firstSeenAt     DateTime @default(now()) @db.Timestamptz(6)
+  lastSeenAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([source, externalId])
+  @@index([countryCode, currency, lastSeenAt])
+}
