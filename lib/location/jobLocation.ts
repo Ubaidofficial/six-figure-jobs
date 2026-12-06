@@ -112,6 +112,9 @@ const COUNTRY_ALIASES: Record<string, string> = {
   vietnam: 'VN',
   luxemburg: 'LU',
   can: 'CA',
+  // 2026-12-06 snapshot (missing_country): "UAE" (jobicy), and Saudi Arabia's usual short form.
+  uae: 'AE',
+  ksa: 'SA',
 }
 
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").

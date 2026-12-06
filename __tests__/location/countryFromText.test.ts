@@ -68,3 +68,16 @@ describe('countryFromText: work words, US coasts and more country names', () => 
     expect(countryFromText('Johannesburg, South Africa')).toBe('ZA')
   })
 })
+
+// Live, 2026-12-06 quality snapshot (missing_country, jobicy): "Account Director Dubai" at "UAE" had no country.
+describe('countryFromText: UAE and KSA', () => {
+  it.each([
+    ['UAE', 'AE'],
+    ['U.A.E.', 'AE'],
+    ['Remote - UAE', 'AE'],
+    ['KSA', 'SA'],
+    ['Riyadh, KSA', 'SA'],
+  ])('reads "%s" as %s', (text, cc) => {
+    expect(countryFromText(text)).toBe(cc)
+  })
+})
