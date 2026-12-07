@@ -11,6 +11,11 @@ const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 // Hourly pay is pay too: "Up to $120/hr", "$85-$95 an hour" (2026-11-29 quality snapshot, odd_title).
 // "Starting $275,000", "Starting at $120K" (2026-12-05 quality snapshot, odd_title).
 const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
+// What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
+// (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
+// after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director").
+const EXTRA = String.raw`(?:equity|bonus|benefits|commission)`
+const PAY_EXTRAS = new RegExp(String.raw`\s*(?:\+|\bplus\b)\s*(?:[A-Za-z]+\s+){0,2}${EXTRA}\b(?:\s*(?:and|&|\+)\s*${EXTRA})?\s*!?\s*$`, 'i')
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
 const HAS_PAY_MARK = /[$£€]|\d\s?[kKmM]\b/
@@ -46,7 +51,7 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
 
   // 2. Pay in brackets: "Staff Engineer - Payments (150K-200K)", "[$180k + equity]".
   t = t.replace(/\s*[([]\s*([^()[\]]*)\s*[)\]]/g, (whole, inner: string) => {
-    const core = inner.replace(/\s*\+\s*(?:equity|bonus|benefits|commission)\b.*$/i, '').trim()
+    const core = inner.replace(/\s*\+\s*(?:[A-Za-z]+\s+){0,2}(?:equity|bonus|benefits|commission)\b.*$/i, '').trim()
     if (isPay(core)) return ''
     // Pay as one comma-separated part: "(Remote, Full-time, $200k–$300k/yr)" -> "(Remote, Full-time)" (2026-11-30 quality
     // snapshot). Split on ", " only, so "$140,000" stays one amount.
@@ -65,7 +70,7 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
     if (i + 2 < segs.length - 1 && isPay(segs[i] + segs[i + 1] + segs[i + 2])) {
       segs.splice(i - 1, 4, '', '', '', '')
       i += 2
-    } else if (isPay(segs[i]) && !amount.test(segs[i + 2] ?? '') && !/\d[kKmM]?$/.test(segs[i - 2])) {
+    } else if (isPay(segs[i].replace(PAY_EXTRAS, '')) && !amount.test(segs[i + 2] ?? '') && !/\d[kKmM]?$/.test(segs[i - 2])) {
       segs.splice(i - 1, 2, '', '')
     }
   }
@@ -95,6 +100,9 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
 
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
   const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
+  // Pay with "+ equity" / "plus Bonus" after it ends the title the same way: "… | Up to $195K plus Bonus".
+  const extras = /\$|£|€|\d\s?[kK]\b/.test(t) ? PAY_EXTRAS.exec(t) : null
+  if (extras && tail.test(t.slice(0, extras.index))) t = t.slice(0, extras.index)
   const m = tail.exec(t)
   // An amount after "bonus" is the bonus, not the job's pay: "... - SIGN-ON BONUS UP TO $10,000" (2026-11-30 dry run).
   if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(t.slice(0, m.index))) t = t.slice(0, m.index)
