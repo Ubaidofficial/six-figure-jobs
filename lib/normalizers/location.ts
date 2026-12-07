@@ -354,17 +354,38 @@ const US_STATE_NAMES = new Set([
 ])
 
 /**
- * A location text that names only US state codes, besides remote wording: "Remote - TX", "Remote (KY)", "Remote - FL;
- * Remote - GA". A two-letter code alone is not a country (CA, DE, IN), so callers use it only with US-dollar pay. IN is
- * left out: with dollar pay it is as likely India. (Quality finding `missing_country`, 2026-11-30.)
+ * A location text that names only US places by their state, besides remote wording: "Remote - TX", "Remote (KY)",
+ * "Remote - FL; Remote - GA", "Mojave, CA; Long Beach, CA; Remote", "Crystal Lake IL, Chicago IL", "Texas". A two-letter
+ * code alone is not a country (CA, DE, IN), so callers use it only with US-dollar pay. IN is left out: with dollar pay it
+ * is as likely India; so is Georgia by name, also a country. A part with a city and no state ("Remote - Chicago") leaves
+ * the whole text unread. (Quality finding `missing_country`, 2026-11-30 and 2026-12-07.)
  */
-export function namesOnlyUsStateCodes(text: string | null | undefined): boolean {
-  const parts = String(text ?? '')
+export function namesOnlyUsStates(text: string | null | undefined): boolean {
+  const isState = (p: string) =>
+    (/^[A-Za-z]{2}$/.test(p) && p.toUpperCase() !== 'IN' && US_STATE_CODES.has(p.toUpperCase())) ||
+    (p.toLowerCase() !== 'georgia' && US_STATE_NAMES.has(p.toLowerCase()))
+  const city = /^[A-Za-z][A-Za-z .'-]*$/
+  // "Crystal Lake IL": a city with its state code after a space (upper case, so "or" and "in" are not read as codes).
+  const cityAndCode = (p: string) => {
+    const code = /^[A-Za-z][A-Za-z .'-]*\s([A-Z]{2})$/.exec(p)?.[1]
+    return !!code && code !== 'IN' && US_STATE_CODES.has(code)
+  }
+  let places = 0
+  const segments = String(text ?? '')
     .replace(/\b(?:remote|hybrid|only|based)\b/gi, ' ')
-    .split(/[,;|/()]|\s-\s?|-\s/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-  return parts.length > 0 && parts.every((p) => /^[A-Za-z]{2}$/.test(p) && p.toUpperCase() !== 'IN' && US_STATE_CODES.has(p.toUpperCase()))
+    .replace(/\bor\b/g, ' ') // lower case only: "OR" is Oregon
+    .split(/[;|/()]|\s-\s?|-\s/)
+  for (const segment of segments) {
+    const parts = segment.split(',').map((p) => p.trim()).filter(Boolean)
+    for (let i = 0; i < parts.length; i++) {
+      if (isState(parts[i]) || cityAndCode(parts[i])) places++
+      else if (city.test(parts[i]) && i + 1 < parts.length && isState(parts[i + 1])) {
+        places++ // "Long Beach, CA"
+        i++
+      } else return false
+    }
+  }
+  return places > 0
 }
 
 function isUsState(token: string): boolean {

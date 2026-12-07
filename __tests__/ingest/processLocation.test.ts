@@ -190,6 +190,33 @@ describe('processLocation: places found by the missing_country check', () => {
     expect(processLocation(job({ locationText: 'Berlin/Remote', salaryCurrency: 'EUR', workplaceType: 'remote' })).countryCode).toBe('DE')
   })
 
+  // Live, 2026-12-07 database audit (missing_country, run 47855265927): several US places each with its state, or a state
+  // by name. One of them alone ("Long Beach, CA; Remote", "Remote - TX") was already read as US.
+  it.each([
+    'Mojave, CA; Long Beach, CA; El Segundo, CA; Remote',
+    'Mojave, CA; Long Beach, CA; El Segundo, CA; or Remote',
+    'Folsom, CA; Reno, NV; Long Beach, CA; Huntsville, AL; Remote',
+    'Remote; Long Beach, CA; Houston, TX; San Diego, CA; Denver, CO',
+    'Raleigh, NC / New York, NY / Remote',
+    'Crystal Lake IL, Chicago IL, Naperville  IL',
+    'Texas',
+    'California',
+    'Connecticut',
+  ])('reads "%s" (USD, remote) as US', (text) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBe('US')
+  })
+
+  it.each([
+    // Georgia is also a country; a city with no state, or a place outside the US, still leaves the list unread.
+    ['Remote - Georgia', 'USD'],
+    ['Remote - CA; Remote - Chicago; Remote - FL', 'USD'],
+    ['London, ON; Toronto, ON', 'USD'],
+    ['Mojave, CA; Long Beach, CA', 'EUR'],
+    ['Texas', 'EUR'],
+  ])('a remote job at "%s" (%s) still gets no country', (text, currency) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
+  })
+
   it.each(['Boston - Remote', 'NYC or Remote'])('a remote job at "%s" (a city alone) still gets no country', (text) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBeNull()
   })

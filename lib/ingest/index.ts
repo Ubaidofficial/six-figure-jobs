@@ -29,7 +29,7 @@ import {
   type SalarySource,
 } from '../normalizers/salary'
 import { atsPostingId } from '../jobs/crossSourceDuplicates'
-import { namesOnlyUsStateCodes, normalizeLocation as normalizeLocationData } from '../normalizers/location'
+import { namesOnlyUsStates, normalizeLocation as normalizeLocationData } from '../normalizers/location'
 import { countryCodeFromContext } from '../location/subdivisionCountry'
 import { countryFromCity, countryFromText, remoteWithoutSinglePlace } from '../location/jobLocation'
 import { normalizeCountryCode } from '../location/country'
@@ -1356,9 +1356,10 @@ export function processLocation(input: ScrapedJobInput) {
     (californiaNotCanada ? 'US' : normalizedCountry) ??
     countryCodeFromContext(locationText, input.salaryCurrency) ??
     stateOrCountryCodeByCurrency(location, input.salaryCurrency) ??
-    // "Alhambra, CA" and "Remote - TX" with US-dollar pay: the text names a US state by its code. A code alone is never
-    // read as a country (CA is also Canada), so the pay settles it, as for "Remote, CA" above (missing_country, 2026-11-30).
-    (currency === 'USD' && ((!location.country && location.region?.trim().toUpperCase() === 'CA') || namesOnlyUsStateCodes(locationText))
+    // "Alhambra, CA", "Remote - TX", "Mojave, CA; Long Beach, CA; Remote" or "Texas" with US-dollar pay: the text names
+    // only US states. A code alone is never read as a country (CA is also Canada), so the pay settles it, as for
+    // "Remote, CA" above (missing_country, 2026-11-30 and 2026-12-07).
+    (currency === 'USD' && ((!location.country && location.region?.trim().toUpperCase() === 'CA') || namesOnlyUsStates(locationText))
       ? 'US'
       : null)
   // A country named anywhere in the text: "Remote from Spain", "Remote (USA), strong preference…", "Allentown,
