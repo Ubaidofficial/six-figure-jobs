@@ -51,6 +51,11 @@ describe('cleanJobTitle', () => {
     ['Senior/Principal Lead Delivery Engineer - Automotive ($165K - $295K + Competitive equity) - Physics AI for Automotive', null, 'Senior/Principal Lead Delivery Engineer - Automotive - Physics AI for Automotive'],
     ['Healthcare Litigation Attorney | Remote / Hybrid | Up to $195K plus Bonus', null, 'Healthcare Litigation Attorney | Remote / Hybrid'],
     ['Staff Engineer - $200k + Equity', null, 'Staff Engineer'],
+    // Live, 2026-12-07 dry run: the first version of this rule dropped every part after "+ commission" / "plus Bonus".
+    ['Sales Director – £90k–£100k + Uncapped Commission – UK (Remote)', null, 'Sales Director – UK (Remote)'],
+    ['Family Law Associate Attorney – $185,000–$225,000 Plus Bonus | Work from Home | San Francisco Bay Area', null, 'Family Law Associate Attorney | Work from Home | San Francisco Bay Area'],
+    ['Senior Backend Engineer | AI FinTech SaaS | £100-160k + Equity | London, Hybrid', null, 'Senior Backend Engineer | AI FinTech SaaS | London, Hybrid'],
+    ['Principal AI Security Researcher, San Francisco, PhD, ML, Python, $250k-$300k base plus bonus and equity', null, 'Principal AI Security Researcher, San Francisco, PhD, ML, Python'],
     // Live, 2026-12-01 dry run: half of this range was removed ("Remote (US) - $320K + Equity"), so it was left alone
     // until the whole "pay + equity" ending could be removed (2026-12-07).
     ['Staff Backend Engineer | Data & AI Marketing Platform | Remote (US) | $180K - $320K + Equity', null, 'Staff Backend Engineer | Data & AI Marketing Platform | Remote (US)'],
@@ -84,6 +89,8 @@ describe('cleanJobTitle', () => {
     'Lead Delivery Engineer | Defense Simulation (CFD/FEA) | Series B Physics AI | $187M Raised',
     // Live, 2026-12-07: a sign-on bonus is not the job's pay.
     'Senior Spacecraft Systems Engineer - Fault Management – $25K Sign On Bonus',
+    // A place after the extras: the pay stays rather than the place going.
+    'Near Los Angeles - Psychiatrist - hybrid - to $360K + benefits in Upland',
     // The bracket after the pay is not a place.
     'General Dentist - Starting $275,000 (plus bonus)',
     // Pay with OTE or after a bonus at the end of a part is left alone, as at the end of the title.
