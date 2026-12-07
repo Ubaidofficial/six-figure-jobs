@@ -4,8 +4,9 @@
 // expiry cycle (lib/jobs/expiry.ts) expires a job not updated for 7 days, and a job is updated only when its board is
 // read, so a board the scrape cannot read (e.g. a Workday board refused with HTTP 429 on every run) loses its jobs a week
 // later. The 2026-12-07 scrape expired 2,854 jobs, and its Workday retry job 753 more; this shows where they came from.
-// A job's expiry time is its expiresAt (every expiry path sets it to the time of expiry), so jobs expired for other
-// reasons (closed at the source, the data quality self-heal) are counted too. The company columns show the company's
+// A job's expiry time is taken from its expiresAt, which the expiry paths in lib/jobs/expiry.ts set to the time of expiry,
+// so jobs expired for other reasons (closed at the source) are counted too. Some expired jobs carry an expiresAt in the
+// future (about 400 on 2026-12-07, dated up to 2027-12; why is not known), so only expiry times up to now are counted. The company columns show the company's
 // last scrape (status, error, time), which tells a board the scrape could not read from one whose jobs closed. Every
 // statement is a SELECT in a READ ONLY transaction.
 //
@@ -32,22 +33,23 @@ type CompanyRow = {
 }
 
 async function main() {
-  const since = new Date(Date.now() - DAYS * 24 * 60 * 60 * 1000)
-  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  const now = new Date()
+  const since = new Date(now.getTime() - DAYS * 24 * 60 * 60 * 1000)
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000)
   const [days, sources, companies] = await prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
     const days = await tx.$queryRaw<DayRow[]>`
       SELECT to_char(date_trunc('day', "expiresAt"), 'YYYY-MM-DD') AS day, count(*) AS expired,
              count(*) FILTER (WHERE source = 'ats:workday') AS workday
-      FROM "Job" WHERE "isExpired" = true AND "expiresAt" >= ${since}
+      FROM "Job" WHERE "isExpired" = true AND "expiresAt" >= ${since} AND "expiresAt" <= ${now}
       GROUP BY 1 ORDER BY 1`
     const sources = await tx.$queryRaw<SourceRow[]>`
       SELECT source,
-             count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${dayAgo}) AS last_day,
-             count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${since}) AS last_days,
+             count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${dayAgo} AND "expiresAt" <= ${now}) AS last_day,
+             count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${since} AND "expiresAt" <= ${now}) AS last_days,
              count(*) FILTER (WHERE NOT "isExpired") AS live
       FROM "Job" GROUP BY source
-      HAVING count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${since}) > 0
+      HAVING count(*) FILTER (WHERE "isExpired" AND "expiresAt" >= ${since} AND "expiresAt" <= ${now}) > 0
       ORDER BY last_days DESC LIMIT ${TOP}`
     const companies = await tx.$queryRaw<CompanyRow[]>`
       SELECT coalesce(c.slug, j.company) AS company, j.source, count(*) AS expired,
@@ -55,7 +57,7 @@ async function main() {
              c."scrapeStatus" AS scrape_status, left(c."scrapeError", 60) AS scrape_error,
              to_char(c."lastScrapedAt", 'YYYY-MM-DD HH24:MI') AS last_scraped
       FROM "Job" j LEFT JOIN "Company" c ON c.id = j."companyId"
-      WHERE j."isExpired" = true AND j."expiresAt" >= ${since}
+      WHERE j."isExpired" = true AND j."expiresAt" >= ${since} AND j."expiresAt" <= ${now}
       GROUP BY j."companyId", c.slug, j.company, j.source, c."scrapeStatus", c."scrapeError", c."lastScrapedAt"
       ORDER BY expired DESC LIMIT ${TOP}`
     return [days, sources, companies] as const
