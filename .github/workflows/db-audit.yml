@@ -46,6 +46,8 @@ jobs:
         run: npx tsx scripts/auditAiCrawlers.ts --days=14
       - name: Workday tenants in stored job ids against board URLs (read-only)
         run: npx tsx scripts/auditWorkdayTenants.ts
+      - name: Jobs expired in the last 8 days by source and company (read-only)
+        run: npx tsx scripts/auditExpiredJobsBySource.ts --days=8 --top=25
       - name: Salary pages by country that clear the 5-listing gate (read-only)
         run: npx tsx scripts/auditSalaryLocationPages.ts --top=100
       - name: remote100k.com jobs we have and lack (read-only; reads remote100k's public job pages, 4 at a time)
