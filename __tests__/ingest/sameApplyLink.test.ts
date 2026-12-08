@@ -133,5 +133,78 @@ describe('a posting another source already imported, under the same apply link',
     const result = await ingestJob(input({ url: link, applyUrl: link }))
     expect(result.status).toBe('created')
   })
-})
 
+  // Live, 2026-12-08 quality snapshot (duplicate_apply_url, 9): the reverse order. freehire stored the posting first under a
+  // made-up company, then the employer's own Ashby posting arrived (two live jobs at
+  // https://jobs.ashbyhq.com/temporal/26508751-fe5e-41f3-b7a6-2b3612703f26); and Jobgether's one-per-city re-posts of one
+  // Workday posting, each under another company record (5 live jobs at one relx.wd3.myworkdayjobs.com link).
+  const ASHBY_LINK = 'https://jobs.ashbyhq.com/temporal/26508751-fe5e-41f3-b7a6-2b3612703f26'
+  const freehireCopy = live({
+    id: 'board:freehire:temporal-1',
+    externalId: 'temporal-1',
+    companyId: 'software-engineering',
+    source: FREEHIRE,
+    sourcePriority: getSourcePriority(FREEHIRE),
+    url: ASHBY_LINK,
+    applyUrl: ASHBY_LINK,
+  })
+  const ashbyPosting = (over: Partial<ScrapedJobInput> = {}) =>
+    input({
+      source: 'ats:ashby',
+      externalId: '26508751-fe5e-41f3-b7a6-2b3612703f26',
+      title: 'Senior Software Engineer',
+      url: ASHBY_LINK,
+      applyUrl: ASHBY_LINK,
+      resolvedCompany: { id: 'temporal', name: 'Temporal' },
+      ...over,
+    })
+  const cache = (copies: Array<[string, Record<string, unknown>]>) => ({
+    byId: new Map(),
+    byDedupeKey: new Map(),
+    byTitleCompanySource: new Map(),
+    identities: new Map(),
+    applyUrls: new Set<string>(),
+    liveLinkCopies: new Map(copies),
+  })
+  /** Only a lookup by link across companies (no companyId) finds `copy`. */
+  function databaseAcrossCompanies(copy: Record<string, unknown> | null) {
+    findFirst.mockImplementation(async (args: { where: Record<string, unknown> }) =>
+      args.where.applyUrl !== undefined && args.where.isExpired === false && args.where.companyId === undefined ? copy : null,
+    )
+    findMany.mockResolvedValue([])
+    findUnique.mockResolvedValue(null)
+    upsert.mockResolvedValue({})
+    update.mockResolvedValue({})
+  }
+
+  it("the employer's posting takes over a job-board copy filed under another company", async () => {
+    databaseAcrossCompanies(freehireCopy)
+    const result = await ingestJob(ashbyPosting())
+    expect(upsert).not.toHaveBeenCalled()
+    expect(result.status).toBe('upgraded')
+    expect(result.jobId).toBe('board:freehire:temporal-1')
+  })
+
+  it('the ATS sync finds that copy in its cache, without a query per posting', async () => {
+    databaseAcrossCompanies(null)
+    const result = await ingestJob(ashbyPosting({ existingJobCache: cache([[ASHBY_LINK, freehireCopy]]) as never }))
+    expect(upsert).not.toHaveBeenCalled()
+    expect(result.jobId).toBe('board:freehire:temporal-1')
+    expect(findFirst.mock.calls.some(([a]) => a.where.applyUrl !== undefined && a.where.companyId === undefined)).toBe(false)
+  })
+
+  it('a link the cache has no copy of is created, without a query', async () => {
+    databaseAcrossCompanies(freehireCopy)
+    const result = await ingestJob(ashbyPosting({ existingJobCache: cache([]) as never }))
+    expect(result.status).toBe('created')
+    expect(findFirst.mock.calls.some(([a]) => a.where.applyUrl !== undefined && a.where.companyId === undefined)).toBe(false)
+  })
+
+  it('a re-post of the same link under another company record is not created beside it', async () => {
+    const link = 'https://relx.wd3.myworkdayjobs.com/LexisNexisLegal/job/New-York/Legal-Engineer--Workflows-Specialist_R118465'
+    databaseAcrossCompanies(live({ id: 'board:freehire:jobgether-ny', externalId: 'jobgether-ny', companyId: 'legal', source: FREEHIRE, url: link, applyUrl: link }))
+    const result = await ingestJob(input({ externalId: 'jobgether-sf', url: link, applyUrl: link, resolvedCompany: { id: 'legal-tech', name: 'Legal Tech' } }))
+    expect(upsert).not.toHaveBeenCalled()
+    expect(result.jobId).toBe('board:freehire:jobgether-ny')
+  })
+})

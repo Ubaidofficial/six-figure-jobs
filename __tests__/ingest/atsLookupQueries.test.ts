@@ -91,7 +91,9 @@ describe('ATS sync lookups', () => {
 
     expect(findUnique).not.toHaveBeenCalled()
     expect(findFirst).not.toHaveBeenCalled()
-    expect(findMany).toHaveBeenCalledTimes(2) // the company's rows, and the postings' own rows
+    expect(findMany).toHaveBeenCalledTimes(3) // the company's rows, the postings' own rows, and other companies' rows with their links
+    expect(findMany.mock.calls[2][0].where).toMatchObject({ isExpired: false, NOT: { companyId: company.id } })
+    expect(findMany.mock.calls[2][0].where.applyUrl.in).toHaveLength(4)
     expect(result.skipped).toBe(3)
     expect(result.updated).toBe(1)
   })

@@ -136,6 +136,7 @@ model Job {
   @@index([citySlug, isExpired, salaryValidated, salaryConfidence], map: "Job_city_salary_gate_idx")
   @@index([remoteMode, remoteRegion, isExpired, salaryValidated, salaryConfidence], map: "Job_remote_salary_gate_idx")
   @@index([companyId, isExpired], map: "Job_company_active_idx")
+  @@index([applyUrl], type: Hash)
   @@index([aiEnrichedAt], map: "Job_aiEnrichedAt_idx")
   // Listing gate (buildWhere): equality columns first, then postedAt in the order listings sort by.
   @@index([isExpired, salaryValidated, listingExcluded, postedAt(sort: Desc), id], map: "Job_listing_gate_postedAt_idx")

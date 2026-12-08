@@ -9,6 +9,7 @@
 // NOTE: Company must already exist (created by board scrapers or seed scripts).
 
 import { ingestIdentityKey, ingestJob } from '../ingest'
+import { cleanApplyUrlForSource } from './applyUrl'
 import { makeAtsSource } from '../ingest/sourcePriority'
 import type { IngestExistingJob, IngestExistingJobCache, ResolvedCompany, ScrapedJobInput } from '../ingest/types'
 import { normalizeRole } from '../normalizers/role'
@@ -636,6 +637,7 @@ async function loadExistingJobCacheForCompany(
   companyId: string,
   source: string,
   externalIds: string[],
+  links: string[],
 ): Promise<IngestExistingJobCache> {
   const cache: IngestExistingJobCache = {
     byId: new Map(),
@@ -668,7 +670,25 @@ async function loadExistingJobCacheForCompany(
     for (const row of rows) if (row.externalId) cache.identities!.set(ingestIdentityKey(source, row.externalId), row)
   }
 
+  // Live rows of other companies with one of the postings' links (freehire's copies under made-up companies), so the
+  // ingest's cross-company link lookup costs no query per posting.
+  cache.liveLinkCopies = new Map()
+  const uniqueLinks = [...new Set(links)]
+  for (let i = 0; i < uniqueLinks.length; i += IDENTITY_CHUNK) {
+    const rows = await prisma.job.findMany({
+      where: { applyUrl: { in: uniqueLinks.slice(i, i + IDENTITY_CHUNK) }, isExpired: false, NOT: { companyId } },
+      select: existingJobSelect(),
+    })
+    for (const row of rows) if (row.applyUrl && !cache.liveLinkCopies.has(row.applyUrl)) cache.liveLinkCopies.set(row.applyUrl, row)
+  }
+
   return cache
+}
+
+/** A raw ATS posting's page and apply links, as the ingest input gets them. */
+function rawJobUrls(raw: any): { jobUrl: string | null; applyUrl: string | null } {
+  const jobUrl: string | null = raw.url ?? raw.absolute_url ?? null
+  return { jobUrl, applyUrl: raw.applyUrl ?? raw.absolute_url ?? jobUrl }
 }
 
 function rawExternalId(raw: any): string | null {
@@ -712,6 +732,12 @@ export async function upsertJobsForCompanyFromAts(
     companyId,
     makeAtsSource(atsProvider),
     rawJobs.map(rawExternalId).filter((id): id is string => Boolean(id)),
+    rawJobs
+      .map((raw) => {
+        const { jobUrl, applyUrl } = rawJobUrls(raw)
+        return cleanApplyUrlForSource(makeAtsSource(atsProvider), applyUrl ?? jobUrl, jobUrl)?.trim()
+      })
+      .filter((link): link is string => Boolean(link)),
   )
 
   let created = 0
@@ -736,8 +762,7 @@ export async function upsertJobsForCompanyFromAts(
       const isRemote: boolean =
         raw.remote === true || (locationText?.toLowerCase().includes('remote') ?? false)
 
-      const jobUrl: string | null = raw.url ?? raw.absolute_url ?? null
-      const applyUrl: string | null = raw.applyUrl ?? raw.absolute_url ?? jobUrl
+      const { jobUrl, applyUrl } = rawJobUrls(raw)
 
       const descriptionHtml: string | null =
         raw.descriptionHtml ?? raw.description ?? raw.content ?? null

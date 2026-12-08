@@ -240,6 +240,11 @@ export interface IngestExistingJobCache {
   identities?: Map<string, IngestExistingJob | null>
   /** Every applyUrl held by the company's rows when the cache was built, plus each one written since. */
   applyUrls?: Set<string>
+  /**
+   * Live rows of other companies holding one of the postings' apply links, read in one query when the cache was built
+   * (key: the link). When set, a link it lacks has no such row.
+   */
+  liveLinkCopies?: Map<string, IngestExistingJob>
 }
 
 // =============================================================================
