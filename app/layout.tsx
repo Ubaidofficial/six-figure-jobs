@@ -14,6 +14,7 @@ import ErrorTracker from '@/components/ErrorTracker'
 import { ScrollReveal } from '@/components/ui/ScrollReveal'
 import { RouteTransition } from '@/components/ui/RouteTransition'
 import { GtmStartIfMissing } from '@/components/analytics/GtmStartIfMissing'
+import { BOT_CHECK_JS } from '../lib/analytics/botVisitor'
 import { getSiteUrl } from '../lib/seo/site'
 import { PreloadResources } from './preload-resources'
 
@@ -107,12 +108,13 @@ export default function RootLayout({
       className={`light h-full ${bodyFont.variable} ${displayFont.variable} ${logoFont.variable} ${monoFont.variable}`}
     >
       <head>
-        {/* Google Tag Manager: first element in <head>, snippet exactly as Google gave it. Not on the admin console
-            (/ubaid93), so the owner's own visits there are not counted as traffic. */}
+        {/* Google Tag Manager: first element in <head>, snippet as Google gave it plus one line that skips bots and
+            headless browsers (BOT_CHECK_JS, issue #336). Not on the admin console (/ubaid93), so the owner's own visits
+            there are not counted as traffic. */}
         <HideOnAdmin>
           <script
           dangerouslySetInnerHTML={{
-            __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+            __html: `(function(w,d,s,l,i){if((${BOT_CHECK_JS})(w))return;w[l]=w[l]||[];w[l].push({'gtm.start':
 new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
 j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
@@ -160,22 +162,23 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <ErrorTracker />
         <ScrollReveal />
         <RouteTransition />
-        {/* Analytics: not on the admin console (/ubaid93), so the owner's own visits there are not counted. */}
+        {/* Analytics: not on the admin console (/ubaid93), so the owner's own visits there are not counted. gtag.js and
+            Clarity are skipped for bots and headless browsers (BOT_CHECK_JS, issue #336). */}
         <HideOnAdmin>
           {/* SourceTrack attribution tag (loads before the other analytics scripts below) */}
           <Script src="https://api.srctk.com/tracker.min.js" strategy="afterInteractive" data-site-key="929382d1-ca2b-4559-9896-580f499039f6" />
           {/* Google Analytics 4: loads only when NEXT_PUBLIC_GA_MEASUREMENT_ID is set to a G- id (inlined at build time) */}
           {GA_MEASUREMENT_ID ? (
             <>
-              <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} strategy="afterInteractive" />
               <Script id="google-analytics" strategy="afterInteractive">
-                {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}');`}
+                {`if(!(${BOT_CHECK_JS})(window)){var g=document.createElement('script');g.async=true;g.src='https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}';document.head.appendChild(g);window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments);};gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}');}`}
               </Script>
             </>
           ) : null}
           {/* Microsoft Clarity (project zagoogkx9a) */}
           <Script id="microsoft-clarity" strategy="afterInteractive">
             {`(function(c,l,a,r,i,t,y){
+    if((${BOT_CHECK_JS})(c))return;
     c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
     t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i+"?ref=bwt";
     y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
