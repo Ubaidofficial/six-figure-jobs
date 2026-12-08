@@ -996,6 +996,15 @@ async function findExistingJob(
         })
   if (sameLink) return sameLink
 
+  // Another company's live row with the same link. freehire files re-posts under made-up companies, so the employer's own
+  // posting that arrives after freehire's copy, and Jobgether's one-per-city re-posts, matched nothing above and were
+  // stored twice until the self-heal expired one (duplicate_apply_url, 9 at the 2026-12-08 snapshot). The hash index
+  // Job_applyUrl_idx serves the query; the ATS sync reads these rows for all its postings at once (liveLinkCopies).
+  const elsewhere = cache?.liveLinkCopies
+    ? (cache.liveLinkCopies.get(link) ?? null)
+    : await prisma.job.findFirst({ where: { applyUrl: link, isExpired: false }, select: existingJobSelect() })
+  if (elsewhere) return elsewhere
+
   // freehire stores many re-posts under a made-up company ("event-management", "data-business-intelligence"), so the
   // lookup above misses them (46 live pairs at the 2026-12-03 snapshot). A Greenhouse, Ashby or Lever link names the
   // employer's posting id, which finds the employer's own copy through the (source, externalId) index, whatever company
