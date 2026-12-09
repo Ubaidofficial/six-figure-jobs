@@ -275,15 +275,16 @@ export async function ingestJob(input: ScrapedJobInput): Promise<IngestResult> {
 
     // A duplicate the self-heal expired (scripts/remediate-data-quality.ts keeps one live job per apply link) stays
     // expired: a refresh used to set isExpired back to false, so the same copies came back every sync (377 expired again
-    // on 2026-11-30, and the Data Quality Guard failed on one revived between its two steps). Only within the company,
-    // where an index finds them; applyUrl has none.
+    // on 2026-11-30, and the Data Quality Guard failed on one revived between its two steps). Any company's live copy
+    // counts, as in the self-heal: freehire files re-posts under made-up companies, and a check within the company let
+    // each full sync revive those copies until the self-heal expired them again (62 at the end of the 2026-12-09 03:47
+    // sync, 24 live at that morning's quality snapshot). The hash index Job_applyUrl_idx serves the query.
     if (existing.isExpired) {
       const link = (cleanApplyUrlForSource(input.source, input.applyUrl, input.url) ?? existing.applyUrl)?.trim()
-      const companyIds = [...new Set([company.id, existing.companyId].filter((id): id is string => Boolean(id)))]
       const liveCopy =
         link &&
         (await prisma.job.findFirst({
-          where: { companyId: { in: companyIds }, isExpired: false, applyUrl: link, id: { not: existing.id } },
+          where: { isExpired: false, applyUrl: link, id: { not: existing.id } },
           select: { id: true },
         }))
       if (liveCopy) {
