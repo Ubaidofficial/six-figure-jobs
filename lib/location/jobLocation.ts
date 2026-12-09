@@ -365,13 +365,27 @@ const fold = (v: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
-const CITY_COUNTRY = new Map(
-  CITY_TARGETS.flatMap((c) =>
+// Cities with no page of their own whose jobs, on site or hybrid and paid in euros (which names no country), had no
+// country: missing_country at the 2026-12-09 database audit (Aachen 2, Eindhoven Area 2, Amersfoort 2, Antwerp,
+// Düsseldorf, Alicante, Pasching). They place a job only, and add no page.
+const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
+  ['aachen', 'DE'],
+  ['dusseldorf', 'DE'],
+  ['eindhoven', 'NL'],
+  ['amersfoort', 'NL'],
+  ['antwerp', 'BE'],
+  ['alicante', 'ES'],
+  ['pasching', 'AT'],
+]
+
+const CITY_COUNTRY = new Map([
+  ...MORE_CITIES,
+  ...CITY_TARGETS.flatMap((c) =>
     c.countryCode ? [[c.slug, c.countryCode] as const, [fold(c.label), c.countryCode] as const] : [],
   ),
-)
+])
 
-/** The country of a city we have a page for ("Amsterdam" -> NL, "Zürich" -> CH), else null. Ambiguous names (London, ON) are the caller's risk. */
+/** The country of a city we have a page for ("Amsterdam" -> NL, "Zürich" -> CH) or of MORE_CITIES, else null. Ambiguous names (London, ON) are the caller's risk. */
 export function countryFromCity(city: unknown): string | null {
   return typeof city === 'string' ? (CITY_COUNTRY.get(fold(city)) ?? null) : null
 }
