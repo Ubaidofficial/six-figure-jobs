@@ -222,3 +222,28 @@ describe('processLocation: places found by the missing_country check', () => {
   })
 })
 
+
+// On-site, hybrid and unknown jobs in European cities the city list lacked, paid in euros (which names no country), had no
+// country: Aachen, Eindhoven Area, Amersfoort, Antwerp, Düsseldorf, Alicante and Pasching at the 2026-12-09 database audit
+// (10 of the 95 counted by missing_country).
+describe('processLocation: European cities found by the missing_country check', () => {
+  it.each([
+    ['Aachen', 'hybrid', 'DE'],
+    ['Düsseldorf', 'onsite', 'DE'],
+    ['Eindhoven Area', 'hybrid', 'NL'],
+    ['Amersfoort', undefined, 'NL'],
+    ['Antwerp', 'hybrid', 'BE'],
+    ['Alicante', 'hybrid', 'ES'],
+    ['Pasching', undefined, 'AT'],
+  ] as const)('"%s" (%s, EUR) is in %s', (text, workplaceType, country) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'EUR', workplaceType })).countryCode).toBe(country)
+  })
+
+  it('a remote job in one of these cities still gets no country from the city', () => {
+    expect(processLocation(job({ locationText: 'Aachen', salaryCurrency: 'EUR', workplaceType: 'remote' })).countryCode).toBeNull()
+  })
+
+  it('a city whose country disagrees with the pay currency still gets none', () => {
+    expect(processLocation(job({ locationText: 'Antwerp', salaryCurrency: 'USD', workplaceType: 'onsite' })).countryCode).toBeNull()
+  })
+})
