@@ -44,7 +44,22 @@ describe('a duplicate the self-heal expired is not revived by the next sync', ()
     const result = await ingestJob(input())
     expect(result).toMatchObject({ status: 'skipped', reason: 'duplicate-apply-url' })
     expect(update).not.toHaveBeenCalled()
-    expect(findFirst.mock.calls[1][0].where).toMatchObject({ companyId: { in: ['c1'] }, isExpired: false, applyUrl: LINK, id: { not: 'board:freehire:2' } })
+    expect(findFirst.mock.calls[1][0].where).toEqual({ isExpired: false, applyUrl: LINK, id: { not: 'board:freehire:2' } })
+  })
+
+  // freehire files re-posts under made-up companies, so the live copy the self-heal kept is often another company's row.
+  // The check looked only within the company, so each full sync revived these copies and the self-heal expired them
+  // again: 62 at the end of the 2026-12-09 03:47 sync, 24 live at that morning's quality snapshot. Names illustrative.
+  it("stays expired while another company's live job has the same apply link", async () => {
+    const live = { id: 'ats:greenhouse:8443252', companyId: 'airbnb' }
+    findFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
+      if (!('isExpired' in where)) return stored({ companyId: 'freehire-made-up' })
+      const scope = where.companyId as { in?: string[] } | undefined
+      return !scope || scope.in?.includes(live.companyId) ? live : null
+    })
+    const result = await ingestJob(input({ resolvedCompany: { id: 'freehire-made-up', name: 'Airbnb' } } as Partial<ScrapedJobInput>))
+    expect(result).toMatchObject({ status: 'skipped', reason: 'duplicate-apply-url' })
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('is revived when no live job has that link', async () => {
