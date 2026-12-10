@@ -19,6 +19,10 @@ const AGGREGATOR_APPLY_HOSTS = [
   'weworkremotely.com',
   'remoteok.com',
   'himalayas.app',
+  // An auto-apply service: 4dayweek.io's job pages offer its form (4dayweek.aiapply.co/product/auto-apply/form), one
+  // address for every job, which the enrich step stored as the apply link, so the self-heal took different jobs for
+  // copies of one (34 expired on 2026-12-10).
+  'aiapply.co',
 ]
 
 /**

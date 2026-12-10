@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer'
 import { PrismaClient } from '@prisma/client'
 import { extractApplyDestination, extractApplyDestinationFromHtml } from '../lib/scrapers/utils/extractApplyLink'
 import { isExternalToHost } from '../lib/scrapers/utils/detectATS'
+import { isAggregatorApplyUrl } from '../lib/jobs/applyUrl'
 
 const __slog = (...args: any[]) => process.stdout.write(__format(...args) + "\n")
 const __serr = (...args: any[]) => process.stderr.write(__format(...args) + "\n")
@@ -97,7 +98,9 @@ async function extractApplyUrl(
       applyUrl = await extractApplyDestination(page, jobUrl)
     }
 
-    if (applyUrl && !isExternalToHost(applyUrl, boardHost)) {
+    // A link to an aggregator or auto-apply service (4dayweek's aiapply.co form, the same for every job) is not the
+    // employer's application page.
+    if (applyUrl && (!isExternalToHost(applyUrl, boardHost) || isAggregatorApplyUrl(applyUrl))) {
       return null
     }
 
