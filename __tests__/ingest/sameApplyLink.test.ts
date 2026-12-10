@@ -207,4 +207,39 @@ describe('a posting another source already imported, under the same apply link',
     expect(upsert).not.toHaveBeenCalled()
     expect(result.jobId).toBe('board:freehire:jobgether-ny')
   })
+
+  // Live, 2026-12-10 database audit (duplicate_apply_url): Formlabs re-posted "Manager, Paid Media" under a new Greenhouse
+  // id (8456481). freehire stored the new posting first (04:34); the ATS scrape (06:30) then matched the new posting to the
+  // old posting's row (8247045) by its title, before any link lookup, and wrote the new link onto it: two live jobs at
+  // https://careers.formlabs.com/job/8456481/apply/?gh_jid=8456481 until the self-heal expired one. Tyson & Mendes and
+  // Olsson the same day.
+  it("a re-posted ATS job takes over the live copy that has its link, not the old posting's row", async () => {
+    const newLink = 'https://careers.formlabs.com/job/8456481/apply/?gh_jid=8456481'
+    const oldRow = live({ id: 'ats:greenhouse:8247045', externalId: '8247045', companyId: 'formlabs', applyUrl: 'https://careers.formlabs.com/job/8247045/apply/?gh_jid=8247045' })
+    const copy = live({ id: 'board:freehire:formlabs-1', externalId: 'formlabs-1', companyId: 'formlabs', source: FREEHIRE, sourcePriority: getSourcePriority(FREEHIRE), url: newLink, applyUrl: newLink })
+    findFirst.mockImplementation(async (args: { where: Record<string, unknown> }) => {
+      if (args.where.dedupeKey !== undefined) return oldRow
+      return args.where.applyUrl === newLink && args.where.isExpired === false ? copy : null
+    })
+    findMany.mockResolvedValue([])
+    findUnique.mockResolvedValue(null)
+    upsert.mockResolvedValue({})
+    update.mockResolvedValue({})
+    const result = await ingestJob(
+      input({ source: ATS, externalId: '8456481', title: 'Manager, Paid Media', url: newLink, applyUrl: newLink, resolvedCompany: { id: 'formlabs', name: 'Formlabs' } }),
+    )
+    expect(result.jobId).toBe('board:freehire:formlabs-1')
+    expect(result.status).toBe('upgraded')
+    expect(update.mock.calls.some(([a]) => a.where?.id === 'ats:greenhouse:8247045')).toBe(false)
+  })
+
+  it('a key match is still used when no live job has the link', async () => {
+    const oldRow = live({ id: 'ats:greenhouse:8247045', externalId: '8247045', companyId: 'formlabs' })
+    findFirst.mockImplementation(async (args: { where: Record<string, unknown> }) => (args.where.dedupeKey !== undefined ? oldRow : null))
+    findMany.mockResolvedValue([])
+    findUnique.mockResolvedValue(null)
+    update.mockResolvedValue({})
+    const result = await ingestJob(input({ source: ATS, externalId: '8456481', resolvedCompany: { id: 'formlabs', name: 'Formlabs' } }))
+    expect(result.jobId).toBe('ats:greenhouse:8247045')
+  })
 })
