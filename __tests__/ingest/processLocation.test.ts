@@ -143,7 +143,8 @@ describe('processLocation: places found by the missing_country check', () => {
     ['Remote / Worldwide', 'USD'],
     ['EMEA', 'EUR'],
     ['Canada; United States', 'USD'],
-    ['Boston', 'USD'],
+    // A US city alone is read only with dollar pay (owner's decision, 2026-12-10; below).
+    ['Boston', 'EUR'],
     ['Montréal - Remote', 'CAD'],
   ])('a remote job at "%s" (%s) still gets no country', (text, currency) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
@@ -167,9 +168,10 @@ describe('processLocation: places found by the missing_country check', () => {
     // A state code needs dollar pay: "CA" with Canadian dollars is Canada, with no pay it stays unknown.
     ['Alhambra, CA', null, null],
     ['Remote - TX', 'EUR', null],
-    // A remote job at a city alone still has no country.
-    ['Chicago', 'USD', null],
-    ['Greater Chicago Area', 'USD', null],
+    // A remote job at a US city alone is in the US when it pays in dollars (owner's decision, 2026-12-10), not otherwise.
+    ['Chicago', 'USD', 'US'],
+    ['Greater Chicago Area', 'USD', 'US'],
+    ['Chicago', 'EUR', null],
   ] as const)('a remote job at "%s" (%s) gets %s', (text, currency, cc) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBe(cc)
   })
@@ -207,9 +209,9 @@ describe('processLocation: places found by the missing_country check', () => {
   })
 
   it.each([
-    // Georgia is also a country; a city with no state, or a place outside the US, still leaves the list unread.
+    // Georgia is also a country; a place outside the US still leaves the list unread. ("Remote - CA; Remote - Chicago;
+    // Remote - FL" is now in the US: Chicago is a US city, owner's decision of 2026-12-10.)
     ['Remote - Georgia', 'USD'],
-    ['Remote - CA; Remote - Chicago; Remote - FL', 'USD'],
     ['London, ON; Toronto, ON', 'USD'],
     ['Mojave, CA; Long Beach, CA', 'EUR'],
     ['Texas', 'EUR'],
@@ -217,8 +219,8 @@ describe('processLocation: places found by the missing_country check', () => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
   })
 
-  it.each(['Boston - Remote', 'NYC or Remote'])('a remote job at "%s" (a city alone) still gets no country', (text) => {
-    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBeNull()
+  it.each(['Boston - Remote', 'NYC or Remote'])('a remote job at "%s" (a city alone, paid in USD) is in the US', (text) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBe('US')
   })
 })
 
@@ -247,3 +249,36 @@ describe('processLocation: European cities found by the missing_country check', 
     expect(processLocation(job({ locationText: 'Antwerp', salaryCurrency: 'USD', workplaceType: 'onsite' })).countryCode).toBeNull()
   })
 })
+
+// Owner's decision, 2026-12-10: a remote job paid in US dollars whose location names only US cities is in the US. About 35
+// of the 101 jobs counted by missing_country at the 2026-12-10 quality snapshot, from the 2026-12-09 database audit.
+describe('processLocation: remote jobs at US cities, paid in USD', () => {
+  it.each([
+    'Boston or Remote',
+    'Palo Alto',
+    'Denver',
+    'San Francisco Bay Area',
+    'Chicago - Remote',
+    'Remote: New York City',
+    'Remote, New York City, or Oakland',
+    'Denver Metropolitan Area',
+    'Remote - DC; Remote - NJ; Remote - NYC; Remote - SF Bay Area; Remote - VA',
+    'Remote - CA; Remote - Chicago; Remote - FL',
+  ])('"%s" is in the US', (text) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'USD', workplaceType: 'remote' })).countryCode).toBe('US')
+  })
+
+  it.each([
+    ['Boston or Remote', 'EUR'],
+    ['Boston or Remote', null],
+    // A city the lookup places elsewhere (Birmingham, England) is not read as a US city.
+    ['Birmingham', 'USD'],
+    // A place we cannot read keeps the job out.
+    ['Albany, New York Metropolitan Area', 'USD'],
+    ['San Francisco Bay Area or Remote (West Coast)', 'USD'],
+    ['Remote', 'USD'],
+  ] as const)('"%s" (%s) still gets no country', (text, currency) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
+  })
+})
+

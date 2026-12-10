@@ -1418,10 +1418,14 @@ export function processLocation(input: ScrapedJobInput) {
   // place alone is read with the same rules; a city alone ("Boston - Remote") still gives a remote job no country.
   const placeOnly = stripRemoteSuffix(locationText)
   const placeOnlyCountry = placeOnly && placeOnly !== locationText.trim() ? processLocation({ ...input, locationText: placeOnly }).countryCode : null
+  // A remote job paid in dollars whose text names only US cities (and states) is in the US: "Boston or Remote", "Palo
+  // Alto", "Remote, New York City, or Oakland" (owner's decision, 2026-12-10; about 35 of 101 missing_country jobs).
+  const remoteUsCities = currency === 'USD' && namesOnlyUsCities(locationText)
   const countryCode = (onsite: boolean): string | null =>
     statedCountry ??
     textCountry ??
     placeOnlyCountry ??
+    (!onsite && remoteUsCities ? 'US' : null) ??
     (onsite || !remoteNoPlace ? sourceCountry : null) ??
     (onsite ? (byCity && byCurrency && byCity !== byCurrency ? null : byCity ?? byCurrency) : null)
 
@@ -1467,6 +1471,26 @@ export function processLocation(input: ScrapedJobInput) {
 }
 
 /** The location text without a trailing remote marker ("/ Remote", "; Remote", " remote", " or Remote", " preferred"). */
+/**
+ * True when every place in the text is a US city we know (countryFromCity) or a US state, with remote words dropped:
+ * "Boston or Remote", "Remote: New York City", "Remote - DC; Remote - NJ; Remote - NYC". A place we cannot read, or one in
+ * another country, makes it false.
+ */
+export function namesOnlyUsCities(text: string | null | undefined): boolean {
+  const metro = (s: string) => s.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '')
+  const parts = String(text ?? '')
+    .split(/[;|/,:()]|\s[-–]\s?|[-–]\s|\bor\b|\band\b/i)
+    .map((p) => p.replace(/\b(?:remote|hybrid|preferred|based|only)\b/gi, '').replace(/[.\s]+$/g, '').trim())
+    .filter(Boolean)
+  if (!parts.length) return false
+  let city = false
+  for (const p of parts) {
+    if (countryFromCity(p) === 'US' || countryFromCity(metro(p)) === 'US') city = true
+    else if (!namesOnlyUsStates(p)) return false
+  }
+  return city
+}
+
 function stripRemoteSuffix(text: string): string {
   let t = text.trim()
   for (let prev = ''; prev !== t; ) {
