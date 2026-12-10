@@ -44,6 +44,8 @@ jobs:
 
       - name: Live jobs sharing one apply link (read-only)
         run: npx tsx scripts/auditDuplicateApplyUrls.ts --top=40
+      - name: 4dayweek.io jobs, where their links lead (read-only)
+        run: npx tsx scripts/auditFourDayWeekLinks.ts
       - name: AI crawler reads of our pages, last 14 days (read-only)
         run: npx tsx scripts/auditAiCrawlers.ts --days=14
       - name: Workday tenants in stored job ids against board URLs (read-only)
