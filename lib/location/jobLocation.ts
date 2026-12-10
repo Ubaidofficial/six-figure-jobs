@@ -144,7 +144,14 @@ export function isPlaceholderLocation(text: unknown): boolean {
 export function countryFromText(text: unknown): string | null {
   if (typeof text !== 'string') return null
   // "Remote - US East": a direction right after the country is part of it (not "East Timor" or "West Virginia": only after us/usa).
-  const lower = text.toLowerCase().replace(/\./g, '').replace(/\b(usa?)\s+(?:(?:east|west)\s+coast|east|west)\b/g, '$1')
+  // A direction right before it too: "North East USA", "Remote (Central US)" (missing_country, 2026-12-10).
+  const lower = text
+    .toLowerCase()
+    .replace(/\./g, '')
+    .replace(/\b(usa?)\s+(?:(?:east|west)\s+coast|east|west)\b/g, '$1')
+    .replace(/\b(?:(?:north|south)\s*(?:east|west)|central|midwest|east|west|(?:east|west)\s+coast)\s+(usa?)\b/g, '$1')
+  // A Canadian postal code ("Waterloo, ON, CA, N2V 1C6") names Canada (missing_country, 2026-12-10).
+  if (/\b[abceghjklmnprstvxy]\d[abceghj-nprstv-z] ?\d[abceghj-nprstv-z]\d\b/.test(lower) && /\b(?:ca|canada|ab|bc|mb|nb|nl|ns|nt|nu|on|pe|qc|sk|yt)\b/.test(lower)) return 'CA'
   // A colon separates too: "Remote - US: Select locations", "US: Washington Remote Worker" (2026-11-25).
   const split = (s: string) => s.split(/[,;|/:–—]|\s-\s/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const bracketed = lower.replace(/[()[\]]/g, ',')
@@ -384,6 +391,7 @@ const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
   ['san-francisco-bay-area', 'US'],
   ['sf-bay-area', 'US'],
   ['bay-area', 'US'],
+  ['washington-d-c', 'US'],
 ]
 
 const CITY_COUNTRY = new Map([
