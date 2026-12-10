@@ -35,6 +35,7 @@ import { BOARD_SCRAPERS, FAST_BOARD_SCRAPER_KEYS, type BoardScraperTask } from '
 import { scrapeCompanyAtsJobs } from '../lib/scrapers/ats'
 import { SUPPORTED_ATS_PROVIDERS, type AtsProvider } from '../lib/scrapers/ats/types'
 import { upsertJobsForCompanyFromAts } from '../lib/jobs/ingestFromAts'
+import { oneCompanyPerAtsBoard } from '../lib/scrapers/oneCompanyPerAtsBoard'
 import { runExpiryCycle } from '../lib/jobs/expiry'
 import { runCompanyDiscovery } from './discoverCompanies'
 import { flushPayObservations } from '../lib/salary/payObservations'
@@ -363,6 +364,7 @@ async function loadAtsCompanies(options: CliOptions) {
     slug: string | null
     atsProvider: string | null
     atsUrl: string | null
+    createdAt: Date
   }> = []
 
   let cursor: string | undefined
@@ -414,6 +416,7 @@ async function loadAtsCompanies(options: CliOptions) {
         slug: true,
         atsProvider: true,
         atsUrl: true,
+        createdAt: true,
       },
     })
 
@@ -463,7 +466,15 @@ async function runAtsScrapers(options: CliOptions): Promise<DailyScrapeStats> {
     __slog('')
   }
 
-  const companies = await loadAtsCompanies(options)
+  const { kept: companies, skipped: sharedBoardRecords } = oneCompanyPerAtsBoard(await loadAtsCompanies(options))
+  if (sharedBoardRecords.length) {
+    __slog(
+      `   Skipping ${sharedBoardRecords.length} companies whose ATS board an older company record also holds (read once): ${sharedBoardRecords
+        .slice(0, 20)
+        .map((c) => c.slug ?? c.id)
+        .join(', ')}${sharedBoardRecords.length > 20 ? ', …' : ''}`,
+    )
+  }
 
   if (!companies.length) {
     __slog('   ⚠️  No companies with ATS metadata. Skipping ATS scrape.\n')
