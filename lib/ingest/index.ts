@@ -979,8 +979,22 @@ async function findExistingJob(
         where: { externalId_source: { externalId: input.externalId, source: input.source } },
         select: existingJobSelect(),
       })
-  if (own ?? found) return own ?? found
+  if (own) return own
+  // A match by dedupe key, title or URL that is not the posting's own row: often the same employer's earlier posting of
+  // the job, re-posted under a new id. When a live job already has the incoming link, that job is this posting's copy:
+  // Formlabs' re-posted "Manager, Paid Media" was matched to the old posting's row by its title, before any link lookup,
+  // and the new link written onto it, next to freehire's copy of the new posting (duplicate_apply_url, 2026-12-10
+  // database audit: Formlabs, Tyson & Mendes, Olsson).
+  if (found) return (await findLiveCopyByLink(input, company, cache)) ?? found
+  return findLiveCopyByLink(input, company, cache)
+}
 
+/** A live job with the posting's apply link: the company's own, another company's, or the employer's ATS copy. */
+async function findLiveCopyByLink(
+  input: ScrapedJobInput,
+  company: ResolvedCompany,
+  cache: ScrapedJobInput['existingJobCache'],
+): Promise<IngestExistingJob | null> {
   // The same posting from another source (the employer's ATS and freehire, each with its own id, often another title or
   // place) matched nothing above and was created as a second live row, which the self-heal then expired: 17 per full
   // sync, 33 live at the 2026-12-01 quality snapshot (duplicate_apply_url). A live job of the company with the same apply
