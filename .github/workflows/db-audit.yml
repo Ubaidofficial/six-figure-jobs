@@ -14,7 +14,7 @@ on:
         required: false
         default: "3"
       duplicate_window:
-        description: "Where self-healed duplicates came from: from,to,since as ISO times, then optionally ",seen" for jobs a run touched (scripts/auditDuplicateOrigins.ts); empty skips it"
+        description: "Where self-healed duplicates came from: from,to,since as ISO times, then optionally seen for jobs a run touched (scripts/auditDuplicateOrigins.ts); empty skips it"
         type: string
         required: false
         default: ""
