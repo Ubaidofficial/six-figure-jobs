@@ -1,0 +1,88 @@
+// scripts/auditDuplicateOrigins.ts
+//
+// READ-ONLY. Where the duplicates the Data Quality Guard's self-heal expired came from. On the mornings the twice-weekly
+// scrape (daily-scrape.yml, Monday and Thursday 06:00 UTC) runs, the guard at about 07:10 expires far more duplicates
+// (2026-12-07: 88 cross-source and 165 with a shared apply link; 2026-12-10: 77 and 100) than on other days (0-2). This
+// lists, for each job the self-heal expired in a time window (its updatedAt, which the self-heal sets), when it was
+// created and last seen, its source and company, and the other job with the same apply link: whether the scrape created
+// the copy (a new row) or refreshed an older one. Every statement is a SELECT in a READ ONLY transaction.
+//
+//   npx tsx scripts/auditDuplicateOrigins.ts --from=2026-12-10T07:10:16Z --to=2026-12-10T07:10:22Z --since=2026-12-10T06:13:00Z
+import { prisma } from '../lib/prisma'
+
+const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=')
+
+type Row = {
+  id: string
+  source: string
+  company: string
+  title: string
+  created_at: Date
+  last_seen_at: Date | null
+  apply_host: string | null
+  other_id: string | null
+  other_source: string | null
+  other_company: string | null
+  other_created_at: Date | null
+  other_expired: boolean | null
+  same_company: boolean | null
+}
+
+async function window(from: Date, to: Date, since: Date) {
+  const rows = await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
+    return tx.$queryRaw<Row[]>`
+      SELECT e.id, e.source, e.company, e.title, e."createdAt" AS created_at, e."lastSeenAt" AS last_seen_at,
+             substring(e."applyUrl" from '^https?://([^/]+)') AS apply_host,
+             k.id AS other_id, k.source AS other_source, k.company AS other_company, k."createdAt" AS other_created_at,
+             k."isExpired" AS other_expired, (k."companyId" = e."companyId") AS same_company
+      FROM "Job" e
+      LEFT JOIN LATERAL (
+        SELECT * FROM "Job" k
+        WHERE k."applyUrl" = e."applyUrl" AND k.id <> e.id
+        ORDER BY k."isExpired" ASC, k."createdAt" ASC
+        LIMIT 1
+      ) k ON true
+      WHERE e."isExpired" = true AND e."updatedAt" >= ${from} AND e."updatedAt" < ${to}
+      ORDER BY e."createdAt" DESC`
+  })
+
+  const count = (pick: (r: Row) => string) => {
+    const m = new Map<string, number>()
+    for (const r of rows) m.set(pick(r), (m.get(pick(r)) ?? 0) + 1)
+    return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n}  ${k}`).join('\n    ')
+  }
+  const origin = (r: Row) =>
+    r.created_at >= since ? 'created by this run' : r.last_seen_at && r.last_seen_at >= since ? 'older row, seen by this run' : 'older row, not seen by this run'
+  const pair = (r: Row) =>
+    r.other_id
+      ? `${r.source} expired, kept ${r.other_source}${r.same_company ? ' (same company)' : ' (other company)'}${r.other_created_at && r.other_created_at >= since ? ', kept copy also new' : ''}`
+      : 'no other job with this apply link (cross-source rule)'
+
+  console.log(`\n== expired ${from.toISOString()} .. ${to.toISOString()}: ${rows.length} jobs (run started ${since.toISOString()})`)
+  console.log(`  by origin:\n    ${count(origin)}`)
+  console.log(`  by pair:\n    ${count(pair)}`)
+  console.log(`  by apply host:\n    ${count((r) => r.apply_host ?? 'none')}`)
+  console.log('  examples:')
+  for (const r of rows.slice(0, 25)) {
+    console.log(
+      `    ${r.id} | ${r.source} | ${r.company} | ${r.title.slice(0, 60)} | created ${r.created_at.toISOString()} | seen ${r.last_seen_at?.toISOString() ?? '-'}` +
+        (r.other_id ? ` || kept ${r.other_id} | ${r.other_source} | ${r.other_company} | created ${r.other_created_at?.toISOString()}` : ''),
+    )
+  }
+}
+
+async function main() {
+  const from = arg('from')
+  const to = arg('to')
+  const since = arg('since')
+  if (!from || !to || !since) throw new Error('pass --from, --to and --since (ISO times)')
+  await window(new Date(from), new Date(to), new Date(since))
+}
+
+main()
+  .catch((err) => {
+    console.error(err)
+    process.exitCode = 1
+  })
+  .finally(() => prisma.$disconnect())
