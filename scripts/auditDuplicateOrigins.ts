@@ -7,7 +7,8 @@
 // created and last seen, its source and company, and the other job with the same apply link: whether the scrape created
 // the copy (a new row) or refreshed an older one. Every statement is a SELECT in a READ ONLY transaction.
 //
-//   npx tsx scripts/auditDuplicateOrigins.ts --from=2026-12-10T07:10:16Z --to=2026-12-10T07:10:22Z --since=2026-12-10T06:13:00Z
+//   npx tsx scripts/auditDuplicateOrigins.ts --from=2026-12-10T07:10:16Z --to=2026-12-10T07:10:22Z --since=2026-12-10T06:13:00Z [--by=seen]
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=')
@@ -28,7 +29,15 @@ type Row = {
   other_created_at: Date | null
   other_expired: boolean | null
   same_company: boolean | null
+  expired: boolean
+  updated_at: Date
+  other_apply_url: string | null
+  other_updated_at: Date | null
 }
+
+// --by=seen: jobs a run touched (lastSeenAt in the window) that share their apply link with another job, live or not,
+// instead of jobs expired in the window.
+const BY_SEEN = arg('by') === 'seen'
 
 async function window(from: Date, to: Date, since: Date) {
   const rows = await prisma.$transaction(async (tx) => {
@@ -37,7 +46,8 @@ async function window(from: Date, to: Date, since: Date) {
       SELECT e.id, e.source, e.company, e.title, e."createdAt" AS created_at, e."lastSeenAt" AS last_seen_at,
              substring(e."applyUrl" from '^https?://([^/]+)') AS apply_host, e."applyUrl" AS apply_url, e.url,
              k.id AS other_id, k.source AS other_source, k.company AS other_company, k."createdAt" AS other_created_at,
-             k."isExpired" AS other_expired, (k."companyId" = e."companyId") AS same_company
+             k."isExpired" AS other_expired, (k."companyId" = e."companyId") AS same_company,
+             e."isExpired" AS expired, e."updatedAt" AS updated_at, k."applyUrl" AS other_apply_url, k."updatedAt" AS other_updated_at
       FROM "Job" e
       LEFT JOIN LATERAL (
         SELECT * FROM "Job" k
@@ -45,7 +55,11 @@ async function window(from: Date, to: Date, since: Date) {
         ORDER BY k."isExpired" ASC, k."createdAt" ASC
         LIMIT 1
       ) k ON true
-      WHERE e."isExpired" = true AND e."updatedAt" >= ${from} AND e."updatedAt" < ${to}
+      WHERE ${
+        BY_SEEN
+          ? Prisma.sql`e."lastSeenAt" >= ${from} AND e."lastSeenAt" < ${to} AND k.id IS NOT NULL`
+          : Prisma.sql`e."isExpired" = true AND e."updatedAt" >= ${from} AND e."updatedAt" < ${to}`
+      }
       ORDER BY e."createdAt" DESC`
   })
 
@@ -54,6 +68,7 @@ async function window(from: Date, to: Date, since: Date) {
     for (const r of rows) m.set(pick(r), (m.get(pick(r)) ?? 0) + 1)
     return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n}  ${k}`).join('\n    ')
   }
+  console.log(`  state now: ${rows.filter((r) => !r.expired).length} live, ${rows.filter((r) => r.expired).length} expired; other copy live: ${rows.filter((r) => r.other_id && !r.other_expired).length}`)
   const origin = (r: Row) =>
     r.created_at >= since ? 'created by this run' : r.last_seen_at && r.last_seen_at >= since ? 'older row, seen by this run' : 'older row, not seen by this run'
   const pair = (r: Row) =>
@@ -69,9 +84,11 @@ async function window(from: Date, to: Date, since: Date) {
   const examples = [...rows.filter((r) => r.other_id), ...rows.filter((r) => !r.other_id)].slice(0, 25)
   for (const r of examples) {
     console.log(
-      `    ${r.id} | ${r.source} | ${r.company} | ${r.title.slice(0, 60)} | created ${r.created_at.toISOString()} | seen ${r.last_seen_at?.toISOString() ?? '-'}` +
+      `    ${r.id} | ${r.source} | ${r.company} | ${r.title.slice(0, 60)} | created ${r.created_at.toISOString()} | seen ${r.last_seen_at?.toISOString() ?? '-'} | ${r.expired ? 'expired' : 'live'} updated ${r.updated_at.toISOString()}` +
         (r.other_id ? `\n      link ${r.apply_url} | url ${r.url}` : '') +
-        (r.other_id ? ` || kept ${r.other_id} | ${r.other_source} | ${r.other_company} | created ${r.other_created_at?.toISOString()}` : ''),
+        (r.other_id
+          ? ` || other ${r.other_id} | ${r.other_source} | ${r.other_company} | created ${r.other_created_at?.toISOString()} | ${r.other_expired ? 'expired' : 'live'} updated ${r.other_updated_at?.toISOString()}`
+          : ''),
     )
   }
 }

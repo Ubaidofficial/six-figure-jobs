@@ -14,7 +14,7 @@ on:
         required: false
         default: "3"
       duplicate_window:
-        description: "Where self-healed duplicates came from: from,to,since as ISO times (scripts/auditDuplicateOrigins.ts); empty skips it"
+        description: "Where self-healed duplicates came from: from,to,since as ISO times, then optionally ",seen" for jobs a run touched (scripts/auditDuplicateOrigins.ts); empty skips it"
         type: string
         required: false
         default: ""
@@ -52,8 +52,8 @@ jobs:
         env:
           WINDOW: ${{ inputs.duplicate_window }}
         run: |
-          IFS=',' read -r from to since <<< "$WINDOW"
-          npx tsx scripts/auditDuplicateOrigins.ts --from="$from" --to="$to" --since="$since"
+          IFS=',' read -r from to since by <<< "$WINDOW"
+          npx tsx scripts/auditDuplicateOrigins.ts --from="$from" --to="$to" --since="$since" --by="$by"
 
       - name: AI crawler reads of our pages, last 14 days (read-only)
         run: npx tsx scripts/auditAiCrawlers.ts --days=14
