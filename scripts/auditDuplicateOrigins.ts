@@ -20,6 +20,8 @@ type Row = {
   created_at: Date
   last_seen_at: Date | null
   apply_host: string | null
+  apply_url: string | null
+  url: string | null
   other_id: string | null
   other_source: string | null
   other_company: string | null
@@ -33,7 +35,7 @@ async function window(from: Date, to: Date, since: Date) {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
     return tx.$queryRaw<Row[]>`
       SELECT e.id, e.source, e.company, e.title, e."createdAt" AS created_at, e."lastSeenAt" AS last_seen_at,
-             substring(e."applyUrl" from '^https?://([^/]+)') AS apply_host,
+             substring(e."applyUrl" from '^https?://([^/]+)') AS apply_host, e."applyUrl" AS apply_url, e.url,
              k.id AS other_id, k.source AS other_source, k.company AS other_company, k."createdAt" AS other_created_at,
              k."isExpired" AS other_expired, (k."companyId" = e."companyId") AS same_company
       FROM "Job" e
@@ -63,10 +65,12 @@ async function window(from: Date, to: Date, since: Date) {
   console.log(`  by origin:\n    ${count(origin)}`)
   console.log(`  by pair:\n    ${count(pair)}`)
   console.log(`  by apply host:\n    ${count((r) => r.apply_host ?? 'none')}`)
-  console.log('  examples:')
-  for (const r of rows.slice(0, 25)) {
+  console.log('  examples (jobs with another job at their apply link first):')
+  const examples = [...rows.filter((r) => r.other_id), ...rows.filter((r) => !r.other_id)].slice(0, 25)
+  for (const r of examples) {
     console.log(
       `    ${r.id} | ${r.source} | ${r.company} | ${r.title.slice(0, 60)} | created ${r.created_at.toISOString()} | seen ${r.last_seen_at?.toISOString() ?? '-'}` +
+        (r.other_id ? `\n      link ${r.apply_url} | url ${r.url}` : '') +
         (r.other_id ? ` || kept ${r.other_id} | ${r.other_source} | ${r.other_company} | created ${r.other_created_at?.toISOString()}` : ''),
     )
   }
