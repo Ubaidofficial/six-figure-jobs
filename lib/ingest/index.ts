@@ -861,7 +861,9 @@ async function refreshJob(
   // (e.g. ad.doubleclick.net → the real employer URL) that were set before the
   // apply-URL rules existed and would otherwise persist across refreshes.
   const resolvedApplyUrl = updateData.applyUrl ?? existing.applyUrl ?? null
-  const sanitizedApplyUrl = cleanApplyUrlForSource(existing.source, resolvedApplyUrl)
+  // The job's own page is the fallback, as in the self-heal (scripts/remediate-data-quality.ts): a 4dayweek.io job whose
+  // link was AIApply's form gets its 4dayweek.io page back instead of no link.
+  const sanitizedApplyUrl = cleanApplyUrlForSource(existing.source, resolvedApplyUrl, existing.url)
   // The cleaned value replaces whatever the update held: comparing only with the stored link let an aggregator link
   // through when the stored one had already been cleared to null (self-heal), so every sync wrote it back.
   if (sanitizedApplyUrl !== (existing.applyUrl ?? null)) {
