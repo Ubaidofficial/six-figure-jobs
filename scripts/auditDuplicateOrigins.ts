@@ -80,9 +80,11 @@ async function window(from: Date, to: Date, since: Date) {
   console.log(`  by origin:\n    ${count(origin)}`)
   console.log(`  by pair:\n    ${count(pair)}`)
   console.log(`  by apply host:\n    ${count((r) => r.apply_host ?? 'none')}`)
-  console.log('  examples (jobs with another job at their apply link first):')
-  const examples = [...rows.filter((r) => r.other_id), ...rows.filter((r) => !r.other_id)].slice(0, 25)
-  for (const r of examples) {
+  console.log(`  apply link differs from the job's own page link: ${rows.filter((r) => r.other_id && r.apply_url !== r.url).length} of ${rows.filter((r) => r.other_id).length} with a copy`)
+  console.log('  examples (up to 4 per pair):')
+  const perPair = new Map<string, Row[]>()
+  for (const r of rows) perPair.set(pair(r), [...(perPair.get(pair(r)) ?? []), r].slice(0, 4))
+  for (const r of [...perPair.values()].flat()) {
     console.log(
       `    ${r.id} | ${r.source} | ${r.company} | ${r.title.slice(0, 60)} | created ${r.created_at.toISOString()} | seen ${r.last_seen_at?.toISOString() ?? '-'} | ${r.expired ? 'expired' : 'live'} updated ${r.updated_at.toISOString()}` +
         (r.other_id ? `\n      link ${r.apply_url} | url ${r.url}` : '') +
@@ -93,12 +95,31 @@ async function window(from: Date, to: Date, since: Date) {
   }
 }
 
+type BoardRow = { board: string; companies: string; n: bigint }
+
+/** ATS boards that more than one company record points at: each scrape reads them once per record. */
+async function sharedBoards() {
+  const rows = await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
+    return tx.$queryRaw<BoardRow[]>`
+      SELECT lower("atsProvider") || ':' || lower(coalesce("atsSlug", "atsUrl")) AS board,
+             string_agg(name || ' (' || slug || ')', ', ' ORDER BY name) AS companies, count(*) AS n
+      FROM "Company"
+      WHERE "atsProvider" IS NOT NULL AND coalesce("atsSlug", "atsUrl") IS NOT NULL
+      GROUP BY 1 HAVING count(*) > 1
+      ORDER BY 3 DESC, 1`
+  })
+  console.log(`\n== ATS boards held by more than one company record: ${rows.length}`)
+  for (const r of rows.slice(0, 60)) console.log(`    ${r.board} (${r.n}): ${r.companies}`)
+}
+
 async function main() {
   const from = arg('from')
   const to = arg('to')
   const since = arg('since')
   if (!from || !to || !since) throw new Error('pass --from, --to and --since (ISO times)')
   await window(new Date(from), new Date(to), new Date(since))
+  await sharedBoards()
 }
 
 main()
