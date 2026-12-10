@@ -1420,12 +1420,15 @@ export function processLocation(input: ScrapedJobInput) {
   const placeOnlyCountry = placeOnly && placeOnly !== locationText.trim() ? processLocation({ ...input, locationText: placeOnly }).countryCode : null
   // A remote job paid in dollars whose text names only US cities (and states) is in the US: "Boston or Remote", "Palo
   // Alto", "Remote, New York City, or Oakland" (owner's decision, 2026-12-10; about 35 of 101 missing_country jobs).
-  const remoteUsCities = currency === 'USD' && namesOnlyUsCities(locationText)
+  // The same for Canada: a remote job paid in Canadian dollars at Canadian cities ("Montreal", "Remote or Mississauga";
+  // owner's decision, 2026-12-10).
+  const remoteCityCountry =
+    currency === 'USD' && namesOnlyCitiesIn(locationText, 'US') ? 'US' : currency === 'CAD' && namesOnlyCitiesIn(locationText, 'CA') ? 'CA' : null
   const countryCode = (onsite: boolean): string | null =>
     statedCountry ??
     textCountry ??
     placeOnlyCountry ??
-    (!onsite && remoteUsCities ? 'US' : null) ??
+    (!onsite ? remoteCityCountry : null) ??
     (onsite || !remoteNoPlace ? sourceCountry : null) ??
     (onsite ? (byCity && byCurrency && byCity !== byCurrency ? null : byCity ?? byCurrency) : null)
 
@@ -1472,14 +1475,15 @@ export function processLocation(input: ScrapedJobInput) {
 
 /** The location text without a trailing remote marker ("/ Remote", "; Remote", " remote", " or Remote", " preferred"). */
 /**
- * True when every place in the text is a US city we know (countryFromCity) or a US state, with remote words dropped:
- * "Boston or Remote", "Remote: New York City", "Remote - DC; Remote - NJ; Remote - NYC". A place we cannot read, or one in
+ * True when every place in the text is a city of `country` we know (countryFromCity), with remote words dropped:
+ * "Boston or Remote", "Remote: New York City", "Montréal - Remote". For the US a state counts as a place too ("Remote -
+ * DC; Remote - NJ; Remote - NYC"), and so do "City, X County" and "(Multiple States)". A place we cannot read, or one in
  * another country, makes it false.
  */
-export function namesOnlyUsCities(text: string | null | undefined): boolean {
+export function namesOnlyCitiesIn(text: string | null | undefined, country: 'US' | 'CA'): boolean {
   // "Alhambra, Los Angeles County", "(Multiple States)": US forms with no city we know (missing_country, 2026-12-10).
   const bare = String(text ?? '').replace(/\b(?:remote|hybrid)\b/gi, '').replace(/^[\s,;:()-]+|[\s,;:()-]+$/g, '')
-  if (/^[a-z .'-]+,\s*[a-z .'-]+ county$/i.test(bare) || /^multiple (?:us )?states$/i.test(bare)) return true
+  if (country === 'US' && (/^[a-z .'-]+,\s*[a-z .'-]+ county$/i.test(bare) || /^multiple (?:us )?states$/i.test(bare))) return true
   const metro = (s: string) => s.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '')
   const parts = String(text ?? '')
     .split(/[;|/,:()]|\s[-–]\s?|[-–]\s|\bor\b|\band\b/i)
@@ -1488,8 +1492,8 @@ export function namesOnlyUsCities(text: string | null | undefined): boolean {
   if (!parts.length) return false
   let city = false
   for (const p of parts) {
-    if (countryFromCity(p) === 'US' || countryFromCity(metro(p)) === 'US') city = true
-    else if (!namesOnlyUsStates(p)) return false
+    if (countryFromCity(p) === country || countryFromCity(metro(p)) === country) city = true
+    else if (country !== 'US' || !namesOnlyUsStates(p)) return false
   }
   return city
 }

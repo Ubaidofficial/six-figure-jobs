@@ -145,7 +145,8 @@ describe('processLocation: places found by the missing_country check', () => {
     ['Canada; United States', 'USD'],
     // A US city alone is read only with dollar pay (owner's decision, 2026-12-10; below).
     ['Boston', 'EUR'],
-    ['Montréal - Remote', 'CAD'],
+    // A Canadian city alone is read only with Canadian-dollar pay (owner's decision, 2026-12-10; below).
+    ['Montréal - Remote', 'USD'],
   ])('a remote job at "%s" (%s) still gets no country', (text, currency) => {
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).toBeNull()
   })
@@ -308,3 +309,23 @@ describe('processLocation: US places in other forms, and a Canadian postal code'
     expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).not.toBe('US')
   })
 })
+
+// Owner's decision, 2026-12-10: the same rule for Canada. A remote job paid in Canadian dollars whose location names only
+// Canadian cities is in Canada ("Montreal", "Montréal - Remote", "Remote or Mississauga" at the 2026-12-10 database audit).
+describe('processLocation: remote jobs at Canadian cities, paid in CAD', () => {
+  it.each(['Montreal', 'Montréal - Remote', 'Remote or Mississauga', 'Toronto or Remote'])('"%s" is in Canada', (text) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: 'CAD', workplaceType: 'remote' })).countryCode).toBe('CA')
+  })
+
+  it.each([
+    ['Remote or Mississauga', 'USD'],
+    ['Remote or Mississauga', null],
+    // A US city with Canadian-dollar pay is neither rule's.
+    ['Boston or Remote', 'CAD'],
+    // Hamilton is also in New Zealand, Bermuda and Ohio: not in the city lookup, so no country.
+    ['Hamilton, Remote', 'CAD'],
+  ] as const)('"%s" (%s) still gets no Canada', (text, currency) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).not.toBe('CA')
+  })
+})
+

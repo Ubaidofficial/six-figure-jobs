@@ -383,7 +383,7 @@ const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
   ['antwerp', 'BE'],
   ['alicante', 'ES'],
   ['pasching', 'AT'],
-  // US places that remote jobs paid in dollars name (missing_country, 2026-12-10; lib/ingest/index.ts namesOnlyUsCities).
+  // US places that remote jobs paid in dollars name (missing_country, 2026-12-10; lib/ingest/index.ts namesOnlyCitiesIn).
   ['palo-alto', 'US'],
   ['new-york-city', 'US'],
   ['nyc', 'US'],
@@ -392,6 +392,8 @@ const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
   ['sf-bay-area', 'US'],
   ['bay-area', 'US'],
   ['washington-d-c', 'US'],
+  // A Canadian city remote jobs paid in Canadian dollars name (missing_country, 2026-12-10).
+  ['mississauga', 'CA'],
 ]
 
 const CITY_COUNTRY = new Map([
