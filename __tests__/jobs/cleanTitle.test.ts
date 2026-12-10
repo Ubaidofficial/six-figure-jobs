@@ -114,6 +114,14 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle('Senior Project Manager ($150k-$190k)')).toBe('Senior Project Manager')
   })
 
+  // theproviderfinder on freehire, odd_title at the 2026-12-10 quality snapshot: "+ Productivity Incentives" kept the pay in.
+  it('removes pay followed by incentives (live)', () => {
+    expect(cleanJobTitle('Family Medicine Physician – $270K–$325K + Productivity Incentives | Connecticut')).toBe(
+      'Family Medicine Physician | Connecticut',
+    )
+    expect(cleanJobTitle('Hospitalist – $300K plus Incentive')).toBe('Hospitalist')
+  })
+
   it('never returns an empty or near-empty title', () => {
     expect(cleanJobTitle('$150k')).toBe('$150k')
     expect(cleanJobTitle('---$120k---')).toBe('---$120k---')
