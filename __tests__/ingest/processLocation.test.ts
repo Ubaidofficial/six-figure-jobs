@@ -282,3 +282,29 @@ describe('processLocation: remote jobs at US cities, paid in USD', () => {
   })
 })
 
+
+// Live, 2026-12-10 database audit (missing_country, 68 left): US places written in forms the rules did not read, and a
+// Canadian postal code.
+describe('processLocation: US places in other forms, and a Canadian postal code', () => {
+  it.each([
+    ['North East USA', 'USD', 'remote', 'US'],
+    ['Remote (Central US)', 'USD', 'remote', 'US'],
+    ['Remote, Maryland; Remote, Virginia; Remote, Washington D.C.', 'USD', 'remote', 'US'],
+    ['Alhambra, Los Angeles County', 'USD', 'remote', 'US'],
+    ['Glendale, Maricopa County', 'USD', 'remote', 'US'],
+    ['(Multiple States)', 'USD', 'remote', 'US'],
+    ['Waterloo, ON, CA, N2V 1C6', 'CAD', 'remote', 'CA'],
+  ] as const)('"%s" (%s, %s) is in %s', (text, currency, mode, cc) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: mode })).countryCode).toBe(cc)
+  })
+
+  it.each([
+    // A county, or "multiple states", says the US only with dollar pay.
+    ['Alhambra, Los Angeles County', 'EUR'],
+    ['(Multiple States)', null],
+    // "West Virginia" is a state, and "East Timor" a country: only a direction right before US or USA is dropped.
+    ['East Timor', 'USD'],
+  ] as const)('"%s" (%s) still gets no US', (text, currency) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: 'remote' })).countryCode).not.toBe('US')
+  })
+})
