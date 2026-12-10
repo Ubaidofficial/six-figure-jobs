@@ -1477,6 +1477,9 @@ export function processLocation(input: ScrapedJobInput) {
  * another country, makes it false.
  */
 export function namesOnlyUsCities(text: string | null | undefined): boolean {
+  // "Alhambra, Los Angeles County", "(Multiple States)": US forms with no city we know (missing_country, 2026-12-10).
+  const bare = String(text ?? '').replace(/\b(?:remote|hybrid)\b/gi, '').replace(/^[\s,;:()-]+|[\s,;:()-]+$/g, '')
+  if (/^[a-z .'-]+,\s*[a-z .'-]+ county$/i.test(bare) || /^multiple (?:us )?states$/i.test(bare)) return true
   const metro = (s: string) => s.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '')
   const parts = String(text ?? '')
     .split(/[;|/,:()]|\s[-–]\s?|[-–]\s|\bor\b|\band\b/i)
