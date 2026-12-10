@@ -13,8 +13,9 @@ const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
 // What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
 // (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
-// after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director").
-const EXTRA = String.raw`(?:equity|bonus|benefits|commission)`
+// after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director"). "+ Productivity Incentives"
+// (2026-12-10 quality snapshot, odd_title).
+const EXTRA = String.raw`(?:equity|bonus|benefits|commission|incentives?)`
 const PAY_EXTRAS = new RegExp(String.raw`\s*(?:\+|\bplus\b)\s*(?:[A-Za-z]+\s+){0,2}${EXTRA}\b(?:\s*(?:and|&|\+)\s*${EXTRA})?\s*!?\s*$`, 'i')
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
