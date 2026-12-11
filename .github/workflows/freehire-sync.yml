@@ -116,13 +116,15 @@ jobs:
       # Our jobs whose posting closed and that freehire's open search no longer lists are expired; the cursor moves only
       # after that. Same rule as the per-job check below: LIVE on scheduled, planned and closed_apply runs, report-only on
       # other manual runs. The per-job check stays as the safety net (and refreshes the jobs it confirms open).
+      # 45 minutes since 2026-12-11 (it was 30): reading stops at 15 (scripts/freehire-changes.ts), then each closing of
+      # ours is searched (about 0.5 s) and expired; on 2026-12-11 that took 14 more minutes and the step hit 30.
       - name: Expire jobs closed in freehire's change feed
         if: ${{ !cancelled() && steps.sync.conclusion == 'success' && (github.event_name == 'schedule' || inputs.planned || inputs.closed_apply) }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: npx tsx scripts/freehire-changes.ts
       - name: Change feed (report only)
         if: ${{ !cancelled() && steps.sync.conclusion == 'success' && github.event_name != 'schedule' && !inputs.planned && !inputs.closed_apply }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: npx tsx scripts/freehire-changes.ts --dry-run
 
       # Asks freehire about each active job individually and expires those it reports as closed AND that its open
