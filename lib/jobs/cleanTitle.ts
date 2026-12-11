@@ -10,7 +10,9 @@ const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 // "to $120k" and "from $150k" are pay too (the 2026-11-24 dry run left "Audit Senior ... - Public - to").
 // Hourly pay is pay too: "Up to $120/hr", "$85-$95 an hour" (2026-11-29 quality snapshot, odd_title).
 // "Starting $275,000", "Starting at $120K" (2026-12-05 quality snapshot, odd_title).
-const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|base|DOE))?`
+// "$250k-$350k (BASE)", "Up to $155k!" (2026-12-11 quality snapshot, odd_title). OTE stays out: pay "with OTE" is left
+// alone (2026-12-07), as the pay readers never take OTE.
+const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?))?!?`
 // What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
 // (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
 // after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director"). "+ Productivity Incentives"
