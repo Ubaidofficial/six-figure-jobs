@@ -129,6 +129,11 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle('Attorney - Personal Injury - $250k-$350k (BASE)')).toBe('Attorney - Personal Injury')
   })
 
+  // The 2026-12-11 dry run after #347: a title with two amounts lost only the last, leaving "… $450k Total w/".
+  it('keeps a title whose pay would leave another amount or a dangling word behind (live)', () => {
+    expect(cleanJobTitle('Family Law Attorney $450k Total w/ $280k Base!')).toBe('Family Law Attorney $450k Total w/ $280k Base!')
+  })
+
   it('keeps a title with "!" but no pay', () => {
     expect(cleanJobTitle('Join Us!')).toBe('Join Us!')
   })
