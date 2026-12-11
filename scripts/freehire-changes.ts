@@ -8,7 +8,12 @@ import { syncFreehireChanges } from '../lib/scrapers/freehireChanges'
 
 const dryRun = process.argv.includes('--dry-run')
 
-syncFreehireChanges({ dryRun, readDeadlineMs: 20 * 60 * 1000, onProgress: (m) => console.log(m) })
+// Reading stops after 15 minutes so the rest fits the workflow step's 45: on 2026-12-11 (401,577 changes, 1.5 days, after
+// the previous full run's sync failed) reading took 16 minutes, the "still listed?" searches 9 (1,141 jobs, about 0.5 s
+// each) and expiring 1,107 jobs 5, so the step ended at 30 minutes and 10 seconds and hit its 30-minute limit just
+// after saving the cursor. Killed before that save, the next run would read even more. What is not read waits for the
+// next run, from the saved cursor.
+syncFreehireChanges({ dryRun, readDeadlineMs: 15 * 60 * 1000, onProgress: (m) => console.log(m) })
   .then((r) => {
     console.log(`freehire change feed ${dryRun ? '(DRY RUN: nothing expired, cursor not moved)' : ''}`)
     console.log(`pages: ${r.pages}  changes: ${r.changes}  caught up: ${r.caughtUp}  cursor saved: ${r.cursorSaved}`)
