@@ -108,7 +108,11 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   if (extras && tail.test(t.slice(0, extras.index))) t = t.slice(0, extras.index)
   const m = tail.exec(t)
   // An amount after "bonus" is the bonus, not the job's pay: "... - SIGN-ON BONUS UP TO $10,000" (2026-11-30 dry run).
-  if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(t.slice(0, m.index))) t = t.slice(0, m.index)
+  // Nor when what is left still holds pay or ends on a joining word: "Family Law Attorney $450k Total w/ $280k Base!" lost
+  // only "$280k Base!" and kept "… $450k Total w/" (2026-12-11 dry run).
+  const left = m ? t.slice(0, m.index) : ''
+  const dangling = HAS_PAY_MARK.test(left) || /(?:\bw\/|\b(?:with|and|or|plus|total)|[&+])\s*$/i.test(left)
+  if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(left) && !dangling) t = left
 
   t = t.replace(/\s*[-–|:,]\s*$/, '').replace(/\s+/g, ' ').trim()
   // Unless what is left still reads as a title (a word of two letters or more), keep the original. Spacing alone is not a
