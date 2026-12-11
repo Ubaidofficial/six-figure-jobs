@@ -122,6 +122,17 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle('Hospitalist – $300K plus Incentive')).toBe('Hospitalist')
   })
 
+  // 2026-12-11 quality snapshot (odd_title, 154): "(BASE)" in brackets after the pay, and a "!" after it. ("$140K–$220K
+  // OTE" and "$60,000 Retention Bonus" stay, as decided on 2026-12-07: see the titles left alone above.)
+  it('removes pay followed by (BASE) or "!" (live)', () => {
+    expect(cleanJobTitle('Tax Manager - Up to $155k!')).toBe('Tax Manager')
+    expect(cleanJobTitle('Attorney - Personal Injury - $250k-$350k (BASE)')).toBe('Attorney - Personal Injury')
+  })
+
+  it('keeps a title with "!" but no pay', () => {
+    expect(cleanJobTitle('Join Us!')).toBe('Join Us!')
+  })
+
   it('never returns an empty or near-empty title', () => {
     expect(cleanJobTitle('$150k')).toBe('$150k')
     expect(cleanJobTitle('---$120k---')).toBe('---$120k---')
