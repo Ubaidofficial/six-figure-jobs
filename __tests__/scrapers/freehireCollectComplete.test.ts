@@ -150,6 +150,30 @@ describe('collectFreehireJobs: description-pay slices and dropped connections', 
     warn.mockRestore()
   })
 
+  it('retries a short freehire outage (503) instead of failing the market (the 2026-12-09 and 2026-12-10 15:47 syncs)', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    let calls = 0
+    get.mockImplementation(async () => {
+      calls++
+      if (calls <= 2) throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, headers: {} } })
+      return page([rec(1, hoursAgo(1))], 1)
+    })
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.errors).toEqual([])
+    expect(r.markets[0]).toMatchObject({ fetched: 1, complete: true })
+    warn.mockRestore()
+  })
+
+  it('still reports the market when freehire stays down', async () => {
+    get.mockRejectedValue(Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, headers: {} } }))
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.errors[0]).toMatch(/503/)
+    warn.mockRestore()
+    err.mockRestore()
+  })
+
   it('still gives up after a few dropped connections in a row, and reports the market', async () => {
     get.mockRejectedValue(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})

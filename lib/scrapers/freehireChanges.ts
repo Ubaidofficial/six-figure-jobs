@@ -34,8 +34,9 @@ export const FIRST_RUN_LOOKBACK_HOURS = 24
 /**
  * Most pages one run reads; the rest waits for the next run, from the saved cursor. Was 3,000 until the first live run
  * (2026-11-23 11:36 UTC): a weekday carries about 45,000 changes an hour (25,700 on the Sunday it was measured), so 3,000
- * pages ended about 4 hours behind. Pages came at 0.13 s each, so 8,000 take about 17 minutes, within the script's
- * 20-minute read deadline, and cover about 18 hours of weekday changes against a 5.5-hour gap between runs.
+ * pages ended about 4 hours behind. Pages came at 0.13 s each, so 8,000 take about 17 minutes, and cover about 18 hours
+ * of weekday changes against a 5.5-hour gap between runs. Since 2026-12-11 the script's 15-minute read deadline usually
+ * stops a run first: pages came at 0.24 s each that day, about 3,700 pages (370,000 changes) in 15 minutes.
  */
 export const MAX_PAGES_PER_RUN = 8000
 /** Abort, expiring nothing, if the closings would take more than this share of our active freehire jobs. */

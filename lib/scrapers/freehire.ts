@@ -511,6 +511,13 @@ export function decideRateLimitWait(
 }
 
 const NETWORK_RETRY_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'ECONNREFUSED', 'EPIPE', 'ERR_SOCKET_CONNECTION_TIMEOUT'])
+/**
+ * freehire briefly down (a gateway answer, not a refusal): wait and ask again. On 2026-12-09 15:58 four markets in a row
+ * got a 503 within about 35 seconds and on 2026-12-10 16:14 one page did; each failed its market, so the sync step
+ * failed and that run's closed-job checks never ran. Waits 15, 30 and 60 seconds (about 2 minutes in all).
+ */
+const SERVER_RETRY_STATUSES = new Set([502, 503, 504])
+const SERVER_RETRY_WAITS_MS = [15_000, 30_000, 60_000]
 
 /**
  * fetchPage that waits out short 429 rate limits (Retry-After) and fails fast, with a clear message, on a long one, and
@@ -537,6 +544,11 @@ async function fetchPageWithRetry(market: FreehireMarket, offset: number): Promi
           await sleep(decision.seconds * 1000)
           continue
         }
+      }
+      if (response?.status && SERVER_RETRY_STATUSES.has(response.status) && attempt < SERVER_RETRY_WAITS_MS.length) {
+        console.warn(`[freehire] ${response.status} on ${market.label ?? market.currency} offset=${offset}, retrying (attempt ${attempt + 1})`)
+        await sleep(SERVER_RETRY_WAITS_MS[attempt])
+        continue
       }
       // A dropped connection or a timeout, not an answer from freehire: try again a few times. One "read ECONNRESET" at
       // USD offset 3400 failed the whole sync on 2026-11-19 14:24, so that day's closed-job check never ran.
