@@ -1424,13 +1424,16 @@ export function processLocation(input: ScrapedJobInput) {
   // owner's decision, 2026-12-10).
   const remoteCityCountry =
     currency === 'USD' && namesOnlyCitiesIn(locationText, 'US') ? 'US' : currency === 'CAD' && namesOnlyCitiesIn(locationText, 'CA') ? 'CA' : null
+  // LinkedIn names a metropolitan area after its main city ("Greater Sydney Area", "Greater Vancouver Metropolitan Area"),
+  // so the city decides even when the pay is in another country's currency (7 jobs paid in USD, 2026-12-13 audit).
+  const linkedInArea = /^greater\s.+\barea$|\smetropolitan\s+area$/i.test(locationText.trim())
   const countryCode = (onsite: boolean): string | null =>
     statedCountry ??
     textCountry ??
     placeOnlyCountry ??
     (!onsite ? remoteCityCountry : null) ??
     (onsite || !remoteNoPlace ? sourceCountry : null) ??
-    (onsite ? (byCity && byCurrency && byCity !== byCurrency ? null : byCity ?? byCurrency) : null)
+    (onsite ? (byCity && byCurrency && byCity !== byCurrency && !linkedInArea ? null : byCity ?? byCurrency) : null)
 
   // A structured workplace type from the source decides; otherwise the location text does. Ashby marks hybrid jobs
   // `isRemote: true` (OpenAI on 2026-11-09: 533 of 814), so that flag alone stored hybrid jobs as remote.
@@ -1480,12 +1483,19 @@ export function processLocation(input: ScrapedJobInput) {
  * DC; Remote - NJ; Remote - NYC"), and so do "City, X County" and "(Multiple States)". A place we cannot read, or one in
  * another country, makes it false.
  */
-export function namesOnlyCitiesIn(text: string | null | undefined, country: 'US' | 'CA'): boolean {
+export function namesOnlyCitiesIn(raw: string | null | undefined, country: 'US' | 'CA'): boolean {
+  // Underscores as separators, "(HQ)", and "NJ Metro" for a state's metro area (missing_country, 2026-12-13):
+  // "Los Angeles_California , Minneapolis_MN", "Framingham, Massachusetts (HQ)", "Remote - NJ Metro".
+  const text = String(raw ?? '')
+    .replace(/_/g, ', ')
+    .replace(/\(?\b(?:hq|headquarters)\b\)?/gi, '')
+    .replace(/\b([A-Za-z]{2})\s+metro\b/gi, '$1')
+  if (country === 'US' && namesOnlyUsStates(text)) return true
   // "Alhambra, Los Angeles County", "(Multiple States)": US forms with no city we know (missing_country, 2026-12-10).
-  const bare = String(text ?? '').replace(/\b(?:remote|hybrid)\b/gi, '').replace(/^[\s,;:()-]+|[\s,;:()-]+$/g, '')
+  const bare = text.replace(/\b(?:remote|hybrid)\b/gi, '').replace(/^[\s,;:()-]+|[\s,;:()-]+$/g, '')
   if (country === 'US' && (/^[a-z .'-]+,\s*[a-z .'-]+ county$/i.test(bare) || /^multiple (?:us )?states$/i.test(bare))) return true
   const metro = (s: string) => s.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '')
-  const parts = String(text ?? '')
+  const parts = text
     .split(/[;|/,:()]|\s[-–]\s?|[-–]\s|\bor\b|\band\b/i)
     .map((p) => p.replace(/\b(?:remote|hybrid|preferred|based|only)\b/gi, '').replace(/[.\s]+$/g, '').trim())
     .filter(Boolean)

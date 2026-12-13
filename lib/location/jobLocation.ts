@@ -120,7 +120,8 @@ const COUNTRY_ALIASES: Record<string, string> = {
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").
 // "Florida remote work", "Remote/Home Colorado", "TN - Tennessee - Field", "Remote: West Coast US", "Midwest US" (2026-12-02
 // audit): the work words, and a coast or the Midwest beside the country, which name no other place.
-const FILLER = /\b(?:remote|virtual|hybrid|in|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
+// "within": "London or remote within the UK" (missing_country, 2026-12-13).
+const FILLER = /\b(?:remote|virtual|hybrid|in|within|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
 
 /**
  * Location text that says nothing about a place: hiring systems fill the field with instructions or placeholders
@@ -153,7 +154,8 @@ export function countryFromText(text: unknown): string | null {
   // A Canadian postal code ("Waterloo, ON, CA, N2V 1C6") names Canada (missing_country, 2026-12-10).
   if (/\b[abceghjklmnprstvxy]\d[abceghj-nprstv-z] ?\d[abceghj-nprstv-z]\d\b/.test(lower) && /\b(?:ca|canada|ab|bc|mb|nb|nl|ns|nt|nu|on|pe|qc|sk|yt)\b/.test(lower)) return 'CA'
   // A colon separates too: "Remote - US: Select locations", "US: Washington Remote Worker" (2026-11-25).
-  const split = (s: string) => s.split(/[,;|/:–—]|\s-\s/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  // " or " separates too: "London or remote within the UK" (2026-12-13).
+  const split = (s: string) => s.split(/[,;|/:–—]|\s-\s|\sor\s/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const bracketed = lower.replace(/[()[\]]/g, ',')
   const parts = split(bracketed.replace(FILLER, ' '))
   const last = parts[parts.length - 1]
@@ -392,6 +394,8 @@ const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
   ['sf-bay-area', 'US'],
   ['bay-area', 'US'],
   ['washington-d-c', 'US'],
+  ['santa-clara', 'US'],
+  ['fort-myers', 'US'],
   // A Canadian city remote jobs paid in Canadian dollars name (missing_country, 2026-12-10).
   ['mississauga', 'CA'],
 ]
