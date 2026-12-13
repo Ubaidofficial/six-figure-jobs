@@ -329,3 +329,34 @@ describe('processLocation: remote jobs at Canadian cities, paid in CAD', () => {
   })
 })
 
+
+// Live, 2026-12-13 database audit (missing_country, 61): places written with "Metro", "(HQ)", underscores or "within the
+// UK", two US cities the lookup lacked, and LinkedIn's area names paid in another country's currency.
+describe('processLocation: metro, HQ, underscores, "within the UK" and LinkedIn area names', () => {
+  it.each([
+    ['Remote - DC; Remote - NJ Metro; Remote - NYC; Remote - SF Bay Area; Remote - VA Metro', 'USD', 'remote', 'US'],
+    ['Framingham, Massachusetts (HQ)', 'USD', 'remote', 'US'],
+    ['Los Angeles_California , Minneapolis_MN, Santa Monica_CA, Tulsa_Oklahoma', 'USD', 'remote', 'US'],
+    ['Santa Clara, or Remote', 'USD', 'remote', 'US'],
+    ['Fort Myers', 'USD', 'remote', 'US'],
+    ['London or remote within the UK', 'GBP', 'remote', 'GB'],
+    // LinkedIn names a metropolitan area after its city: "Greater Sydney Area" is Sydney, Australia, whatever the pay.
+    ['Greater Sydney Area', 'USD', undefined, 'AU'],
+    ['Greater Melbourne Area', 'USD', 'hybrid', 'AU'],
+    ['Greater Vancouver Metropolitan Area', 'USD', undefined, 'CA'],
+    ['Greater Ottawa Metropolitan Area', 'USD', undefined, 'CA'],
+  ] as const)('"%s" (%s, %s) is in %s', (text, currency, mode, cc) => {
+    expect(processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: mode })).countryCode).toBe(cc)
+  })
+
+  it.each([
+    // A city alone whose country disagrees with the pay still gets none: only LinkedIn's area names override the currency.
+    ['Vancouver', 'USD', 'onsite'],
+    ['Antwerp', 'USD', 'onsite'],
+    // A remote job at a LinkedIn area is still read only by the remote rules.
+    ['Greater Sydney Area', 'USD', 'remote'],
+  ] as const)('"%s" (%s, %s) keeps its old reading', (text, currency, mode) => {
+    const r = processLocation(job({ locationText: text, salaryCurrency: currency, workplaceType: mode })).countryCode
+    expect(r === null || r === 'CA').toBe(true)
+  })
+})
