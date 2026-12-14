@@ -89,7 +89,7 @@ async function main() {
       ? await tx.$queryRaw<SourceCompanyRow[]>`
           SELECT coalesce(c.slug, j.company) AS company, count(*) AS expired,
                  count(*) FILTER (WHERE j."lastSeenAt" IS NULL OR j."lastSeenAt" < j."expiresAt" - interval '7 days') AS not_seen_week,
-                 (SELECT count(*) FROM "Job" l WHERE l."companyId" = j."companyId" AND l.source = j.source AND NOT l."isExpired") AS live,
+                 (SELECT count(*) FROM "Job" l WHERE l."companyId" = j."companyId" AND l.source = ${SOURCE} AND NOT l."isExpired") AS live,
                  to_char(max(j."lastSeenAt"), 'YYYY-MM-DD HH24:MI') AS last_seen,
                  c."scrapeStatus" AS scrape_status, left(c."scrapeError", 60) AS scrape_error,
                  to_char(c."lastScrapedAt", 'YYYY-MM-DD HH24:MI') AS last_scraped,
