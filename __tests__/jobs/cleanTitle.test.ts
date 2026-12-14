@@ -134,6 +134,38 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle('Family Law Attorney $450k Total w/ $280k Base!')).toBe('Family Law Attorney $450k Total w/ $280k Base!')
   })
 
+  // 2026-12-14 database audit (odd_title, every listed job): "+ Bonuses", and pay followed by "annually", "salary",
+  // "Potential" or a currency code, or written "Upto".
+  it.each([
+    ['CRNA $210K + Bonuses | Outpatient GI | 40 Hrs Weekdays Only', 'CRNA | Outpatient GI | 40 Hrs Weekdays Only'],
+    ['Family Law Attorney | Hybrid | Up to $250K + Bonuses', 'Family Law Attorney | Hybrid'],
+    ['Nurse Practitioner – Albany, NY - Up to $130,000 annually', 'Nurse Practitioner – Albany, NY'],
+    ['Per Diem PT & PTA Oahu - Your Patients, Your Schedule, $100K-$120K Potential', 'Per Diem PT & PTA Oahu - Your Patients, Your Schedule'],
+    ['Staff Data Scientist, Marketing Science ($400k - $500k salary + bonus)', 'Staff Data Scientist, Marketing Science'],
+    [
+      'Family Medicine Physician – 4-Day Workweek | $400K–$500K+ Potential | Seattle Area | PSLF Eligible',
+      'Family Medicine Physician – 4-Day Workweek | Seattle Area | PSLF Eligible',
+    ],
+    [
+      'Family Medicine Physician (MD/DO) – Full-Time | 4-Day Workweek | Upto $400,000–$500,000+ Annually | Seattle Area, Washington',
+      'Family Medicine Physician (MD/DO) – Full-Time | 4-Day Workweek | Seattle Area, Washington',
+    ],
+    ['Platform Engineer / DevOps Engineer - Elite FinTech - $150,000-$300,000 CAD +Bonus', 'Platform Engineer / DevOps Engineer - Elite FinTech'],
+  ])('cleans "%s" (live)', (title, cleaned) => {
+    expect(cleanJobTitle(title)).toBe(cleaned)
+  })
+
+  it.each([
+    // Amounts that are not the job's pay stay.
+    'Key Account Executive (Accounts $50 million - $1 billion) - Eastern US',
+    'Litigation Partner -- Business & Commercial, Labor & Employment ($500K+ book required)',
+    // Perks after the pay, and pay before the job, are left as they are.
+    'CRNA - Pasteur Plaza Surgery Center | $360k + No Call or Weekends!',
+    '$230k – Founding Backend Engineer – Prediction Markets – New York',
+  ])('leaves "%s" alone', (title) => {
+    expect(cleanJobTitle(title)).toBe(title)
+  })
+
   it('keeps a title with "!" but no pay', () => {
     expect(cleanJobTitle('Join Us!')).toBe('Join Us!')
   })

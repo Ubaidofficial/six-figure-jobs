@@ -12,12 +12,15 @@ const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
 // "Starting $275,000", "Starting at $120K" (2026-12-05 quality snapshot, odd_title).
 // "$250k-$350k (BASE)", "Up to $155k!" (2026-12-11 quality snapshot, odd_title). OTE stays out: pay "with OTE" is left
 // alone (2026-12-07), as the pay readers never take OTE.
-const PAY = String.raw`(?:(?:up\s+)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?))?!?`
+// "Up to $130,000 annually", "$400k - $500k salary", "$400K–$500K+ Potential", "$150,000-$300,000 CAD", "Upto $400,000"
+// (2026-12-14 database audit, odd_title).
+const PAY = String.raw`(?:(?:up\s*)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?|annually|salary|potential|USD|CAD|EUR|GBP))?!?`
 // What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
 // (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
 // after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director"). "+ Productivity Incentives"
 // (2026-12-10 quality snapshot, odd_title).
-const EXTRA = String.raw`(?:equity|bonus|benefits|commission|incentives?)`
+// "+ Bonuses" (2026-12-14 database audit, odd_title).
+const EXTRA = String.raw`(?:equity|bonus(?:es)?|benefits|commission|incentives?)`
 const PAY_EXTRAS = new RegExp(String.raw`\s*(?:\+|\bplus\b)\s*(?:[A-Za-z]+\s+){0,2}${EXTRA}\b(?:\s*(?:and|&|\+)\s*${EXTRA})?\s*!?\s*$`, 'i')
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
@@ -85,9 +88,11 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   const partTail = new RegExp(String.raw`\s+(${PAY})\s*$`, 'i')
   const parts2 = t.split(/(\s+[-–|]\s+)/)
   for (let i = 0; i < parts2.length - 1; i += 2) {
-    const pm = partTail.exec(parts2[i])
+    // "+ Bonuses" after it too: "CRNA $210K + Bonuses | Outpatient GI" (2026-12-14 database audit).
+    const part = HAS_PAY_MARK.test(parts2[i]) ? parts2[i].replace(PAY_EXTRAS, '') : parts2[i]
+    const pm = partTail.exec(part)
     if (!pm || !isPay(pm[1])) continue
-    const rest = parts2[i].slice(0, pm.index)
+    const rest = part.slice(0, pm.index)
     if (/\bbonus\s*$/i.test(rest) || !/[A-Za-z]{2,}/.test(rest)) continue
     parts2[i] = rest
   }
