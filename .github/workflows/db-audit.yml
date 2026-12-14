@@ -18,6 +18,11 @@ on:
         type: string
         required: false
         default: ""
+      expired_source:
+        description: "A source whose jobs expired in the last 24 h to break down by last-seen day and company, e.g. ats:greenhouse (scripts/auditExpiredJobsBySource.ts); empty skips it"
+        type: string
+        required: false
+        default: ""
 
 jobs:
   audit:
@@ -64,7 +69,9 @@ jobs:
       - name: Workday tenants in stored job ids against board URLs (read-only)
         run: npx tsx scripts/auditWorkdayTenants.ts
       - name: Jobs expired in the last 8 days by source and company (read-only)
-        run: npx tsx scripts/auditExpiredJobsBySource.ts --days=8 --top=25
+        env:
+          EXPIRED_SOURCE: ${{ inputs.expired_source }}
+        run: npx tsx scripts/auditExpiredJobsBySource.ts --days=8 --top=25 ${EXPIRED_SOURCE:+--source="$EXPIRED_SOURCE"}
       - name: Salary pages by country that clear the 5-listing gate (read-only)
         run: npx tsx scripts/auditSalaryLocationPages.ts --top=100
       - name: remote100k.com jobs we have and lack (read-only; reads remote100k's public job pages, 4 at a time)
