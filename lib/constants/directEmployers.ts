@@ -251,7 +251,7 @@ export const DIRECT_EMPLOYERS: readonly DirectEmployer[] = [
   { slug: 'upstart', name: 'Upstart', provider: 'greenhouse', boardUrl: 'https://boards.greenhouse.io/upstart', website: 'upstart.co' },
   { slug: 'temporal', name: 'Temporal', provider: 'ashby', boardUrl: 'https://jobs.ashbyhq.com/temporal', website: 'temporal.io' },
   { slug: 'vanta', name: 'Vanta', provider: 'ashby', boardUrl: 'https://jobs.ashbyhq.com/vanta', website: 'vanta.com' },
-  { slug: 'cribl', name: 'Cribl', provider: 'greenhouse', boardUrl: 'https://boards.greenhouse.io/cribl', website: 'cribl.io' },
+  { slug: 'cribl', name: 'Cribl', provider: 'ashby', boardUrl: 'https://jobs.ashbyhq.com/cribl', website: 'cribl.io' }, // moved from Greenhouse (404 since 2026-12) to Ashby: 68 jobs on 2026-12-14
   { slug: 'ping-identity', name: 'Ping Identity', provider: 'greenhouse', boardUrl: 'https://boards.greenhouse.io/pingidentity', website: 'pingidentity.com' },
   { slug: 'ethos-life', name: 'Ethos Life', provider: 'greenhouse', boardUrl: 'https://boards.greenhouse.io/ethoslife', website: 'ethos.com' },
   { slug: 'smartsheet', name: 'Smartsheet', provider: 'greenhouse', boardUrl: 'https://boards.greenhouse.io/smartsheet', website: 'smartsheet.com' },
