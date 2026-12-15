@@ -1,7 +1,7 @@
 // lib/scrapers/ats/greenhouse.ts
 
 import type { ATSResult, AtsJob } from './types'
-import { countryFromText } from '../../location/jobLocation'
+import { countriesFromText, countryFromText } from '../../location/jobLocation'
 import { fetchJsonWithBackoff } from '../utils/fetchWithBackoff'
 
 interface GreenhouseLocation {
@@ -38,8 +38,14 @@ const BARE_LOCATION = /^\s*(remote|hybrid)\s*$/i
  */
 export function greenhouseLocationText(job: { location?: { name?: string | null } | null; offices?: GreenhouseOffice[] | null }): string | null {
   const given = job.location?.name ?? null
-  const bare = given ? BARE_LOCATION.exec(given) : null
-  if (!given || !bare || !job.offices?.length) return given
+  if (!given || !job.offices?.length) return given
+  const bare = BARE_LOCATION.exec(given)
+  // A remote location that states no country takes the office's too: "Pacific Time Zone (Remote)" with office "United
+  // States (Remote)", "Anywhere UK; EMEA" with office "United Kingdom" (2026-12-15 database audit).
+  // Not one that names countries already ("Remote, Canada; Remote, United States").
+  const remoteNoCountry = /\b(?:remote|anywhere)\b/i.test(given) && !countryFromText(given) && countriesFromText(given).length === 0
+  if (!bare && !remoteNoCountry) return given
+  const word = bare ? bare[1].toLowerCase() : 'remote'
   const placed: Array<{ text: string; country: string }> = []
   for (const office of job.offices) {
     const location = typeof office.location === 'string' ? office.location : office.location?.name
@@ -47,16 +53,18 @@ export function greenhouseLocationText(job: { location?: { name?: string | null 
       const t = text?.trim()
       // "Georgia" is a US state as well as a country: never read it alone.
       const country = t && !/\bgeorgia\b/i.test(t) ? countryFromText(t) : null
-      if (t && country) {
-        placed.push({ text: t, country })
-        break
-      }
+      if (t && country) placed.push({ text: t, country })
     }
   }
   if (!placed.length || new Set(placed.map((p) => p.country)).size !== 1) return given
-  const word = bare[1]
-  const pick = placed.find((p) => new RegExp(`\\b${word}\\b`, 'i').test(p.text)) ?? placed[0]
-  return new RegExp(`\\b${word}\\b`, 'i').test(pick.text) ? pick.text : `${given.trim()} - ${pick.text}`
+  const has = (t: string, w: string) => new RegExp(`\\b${w}\\b`, 'i').test(t)
+  const byLength = (a: { text: string }, b: { text: string }) => a.text.length - b.text.length
+  // An office that says the work mode ("Remote US") reads best on its own; a hybrid job never takes a "Remote …" office.
+  const pick =
+    placed.filter((p) => has(p.text, word)).sort(byLength)[0] ??
+    placed.filter((p) => word !== 'hybrid' || !has(p.text, 'remote')).sort(byLength)[0]
+  if (!pick) return given
+  return has(pick.text, word) ? pick.text : `${given.trim()} - ${pick.text}`
 }
 
 /**

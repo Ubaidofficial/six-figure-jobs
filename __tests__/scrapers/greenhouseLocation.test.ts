@@ -10,7 +10,7 @@ describe('greenhouseLocationText: the office says where a bare "Remote" or "Hybr
   it.each([
     [job('Remote', [{ name: 'Remote US', location: 'Remote US' }]), 'Remote US', 'US'],
     [job('Remote', [{ name: 'Remote', location: 'USA' }]), 'Remote - USA', 'US'],
-    [job('Remote', [{ name: 'Remote DC', location: 'Washington, District of Columbia, United States' }, { name: 'Remote - United States' }]), 'Remote - United States', 'US'],
+    [job('Remote', [{ name: 'Remote DC', location: 'Washington, District of Columbia, United States' }, { name: 'Remote - United States' }]), 'Remote DC', 'US'],
     [job('Hybrid', [{ name: 'Amsterdam, Netherlands' }]), 'Hybrid - Amsterdam, Netherlands', 'NL'],
     [job('Hybrid', [{ name: 'Remote Sweden', location: 'Örebro, Sweden' }]), 'Hybrid - Örebro, Sweden', 'SE'],
   ])('%j -> "%s" (%s)', (j, text, cc) => {
@@ -34,3 +34,27 @@ describe('greenhouseLocationText: the office says where a bare "Remote" or "Hybr
     expect(greenhouseLocationText(j)).toBe(text)
   })
 })
+
+// 2026-12-15 database audit: a remote location that states no country takes the office's too.
+describe('greenhouseLocationText: a remote location with no country', () => {
+  it.each([
+    [job('Pacific Time Zone (Remote)', [{ name: 'United States (Remote)', location: 'California, United States' }]), 'United States (Remote)', 'US'],
+    [job('Anywhere UK; EMEA', [{ name: 'United Kingdom', location: 'London, Greater London, England, United Kingdom' }]), 'Anywhere UK; EMEA - United Kingdom', 'GB'],
+  ])('%j -> "%s" (%s)', (j, text, cc) => {
+    expect(greenhouseLocationText(j)).toBe(text)
+    expect(processLocation({ locationText: text, workplaceType: 'remote' } as never).countryCode).toBe(cc)
+  })
+
+  it.each([
+    // A remote location that already states a country, or several, keeps it.
+    [job('Remote - Canada', [{ name: 'Remote US' }]), 'Remote - Canada'],
+    [job('Remote, Canada; Remote, United States', [{ name: 'United States of America' }]), 'Remote, Canada; Remote, United States'],
+    // Georgia, the state or the country, stays unread.
+    [job('Remote, Georgia', [{ name: 'Remote - Georgia', location: 'Georgia, United States' }]), 'Remote, Georgia'],
+    // No remote word: a place the rules read without the offices.
+    [job('San Francisco, CA', [{ name: 'Remote US' }]), 'San Francisco, CA'],
+  ])('%j stays "%s"', (j, text) => {
+    expect(greenhouseLocationText(j)).toBe(text)
+  })
+})
+
