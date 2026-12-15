@@ -155,6 +155,32 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle(title)).toBe(cleaned)
   })
 
+  // 2026-12-15 database audit (odd_title): a million-dollar range after an em dash, and a pay-only middle part followed by
+  // a part that starts with a number but is not pay.
+  it.each([
+    [
+      'Remote | Member of Technical Staff, Coding Agent Research & Evaluations — $600,000–$1,300,000/year',
+      'Remote | Member of Technical Staff, Coding Agent Research & Evaluations',
+    ],
+    [
+      'Remote | Member of Technical Staff, Robotics & Embodied AI Research — $500,000–$1,500,000/year',
+      'Remote | Member of Technical Staff, Robotics & Embodied AI Research',
+    ],
+    ['REMOTE Real Estate Transactional Attorney | $300k base | 1750 Billables', 'REMOTE Real Estate Transactional Attorney | 1750 Billables'],
+  ])('cleans "%s" (live, 2026-12-15)', (title, cleaned) => {
+    expect(cleanJobTitle(title)).toBe(cleaned)
+  })
+
+  it.each([
+    // A one-digit amount needs thousands groups to count: these are bonuses or other numbers, not the job's pay.
+    'Service Business Leader - $5K SIGN-ON BONUS',
+    'Rust Software Developer - MES ($10k Sign-on)',
+    'Fixed Wing Pilot - Amarillo, TX - $60,000 Retention Bonus - 14/14 - Company-Paid Travel',
+    'Lead Delivery Engineer | Defense Simulation (CFD/FEA) | Series B Physics AI | $187M Raised',
+  ])('still leaves "%s" alone', (title) => {
+    expect(cleanJobTitle(title)).toBe(title)
+  })
+
   it.each([
     // Amounts that are not the job's pay stay.
     'Key Account Executive (Accounts $50 million - $1 billion) - Eastern US',

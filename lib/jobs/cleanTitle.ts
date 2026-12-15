@@ -6,7 +6,8 @@
 
 // A pay amount: "$120k", "£100k", "€90,000", "120K", "$1.2M"; with an optional range and "+" / "/yr". (Pounds and euros
 // since the 2026-11-24 dry run: "AI Engineer South London Hybrid £100-150k" lost only "-150k".)
-const AMOUNT = String.raw`[$£€]?\d{2,3}(?:[.,]\d{3})*(?:\.\d+)?\s?[kKmM]?`
+// One leading digit only with thousands groups after it: "$1,300,000" (2026-12-15 database audit, odd_title); "$5K" stays out.
+const AMOUNT = String.raw`[$£€]?(?:\d(?:[.,]\d{3})+|\d{2,3}(?:[.,]\d{3})*)(?:\.\d+)?\s?[kKmM]?`
 // "to $120k" and "from $150k" are pay too (the 2026-11-24 dry run left "Audit Senior ... - Public - to").
 // Hourly pay is pay too: "Up to $120/hr", "$85-$95 an hour" (2026-11-29 quality snapshot, odd_title).
 // "Starting $275,000", "Starting at $120K" (2026-12-05 quality snapshot, odd_title).
@@ -76,7 +77,12 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
     if (i + 2 < segs.length - 1 && isPay(segs[i] + segs[i + 1] + segs[i + 2])) {
       segs.splice(i - 1, 4, '', '', '', '')
       i += 2
-    } else if (isPay(segs[i].replace(PAY_EXTRAS, '')) && !amount.test(segs[i + 2] ?? '') && !/\d[kKmM]?$/.test(segs[i - 2])) {
+    } else if (
+      isPay(segs[i].replace(PAY_EXTRAS, '')) &&
+      // The next part may start with a number that is not pay: "| $300k base | 1750 Billables" (2026-12-15 database audit).
+      !(amount.test(segs[i + 2] ?? '') && HAS_PAY_MARK.test(segs[i + 2] ?? '')) &&
+      !/\d[kKmM]?$/.test(segs[i - 2])
+    ) {
       segs.splice(i - 1, 2, '', '')
     }
   }
@@ -107,7 +113,8 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   }
 
   // 3. Pay at the end, after a separator or a space: "Financial Controller - 100k-140k", "Attorney ... Los Angeles 160K".
-  const tail = new RegExp(String.raw`(?:\s*[-–|:,]\s*|\s+)(${PAY})\s*$`, 'i')
+  // After an em dash too: "… Research — $600,000–$1,300,000/year" (2026-12-15 database audit).
+  const tail = new RegExp(String.raw`(?:\s*[-–—|:,]\s*|\s+)(${PAY})\s*$`, 'i')
   // Pay with "+ equity" / "plus Bonus" after it ends the title the same way: "… | Up to $195K plus Bonus".
   const extras = /\$|£|€|\d\s?[kK]\b/.test(t) ? PAY_EXTRAS.exec(t) : null
   if (extras && tail.test(t.slice(0, extras.index))) t = t.slice(0, extras.index)
@@ -119,7 +126,7 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   const dangling = HAS_PAY_MARK.test(left) || /(?:\bw\/|\b(?:with|and|or|plus|total)|[&+])\s*$/i.test(left)
   if (m && isPay(m[1]) && !/\bbonus\s*$/i.test(left) && !dangling) t = left
 
-  t = t.replace(/\s*[-–|:,]\s*$/, '').replace(/\s+/g, ' ').trim()
+  t = t.replace(/\s*[-–—|:,]\s*$/, '').replace(/\s+/g, ' ').trim()
   // Unless what is left still reads as a title (a word of two letters or more), keep the original. Spacing alone is not a
   // reason to rewrite a title (25 of 1,000 live freehire titles, 2026-11-24, differed only in spacing).
   if (t === original.replace(/\s+/g, ' ').trim()) return original
