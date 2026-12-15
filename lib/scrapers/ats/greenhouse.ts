@@ -1,6 +1,7 @@
 // lib/scrapers/ats/greenhouse.ts
 
 import type { ATSResult, AtsJob } from './types'
+import { countryFromText } from '../../location/jobLocation'
 import { fetchJsonWithBackoff } from '../utils/fetchWithBackoff'
 
 interface GreenhouseLocation {
@@ -24,6 +25,40 @@ interface GreenhouseJobsResponse {
   jobs: GreenhouseJob[]
 }
 
+type GreenhouseOffice = { name?: string | null; location?: string | { name?: string | null } | null }
+
+const BARE_LOCATION = /^\s*(remote|hybrid)\s*$/i
+
+/**
+ * The job's location text, with the board's offices filling in a bare "Remote" or "Hybrid": "Remote US", "Remote - USA",
+ * "Hybrid - Amsterdam, Netherlands". 136 listed Greenhouse jobs had no country on 2026-12-15 because the scraper read only
+ * `location.name` (missing_country, database audit run 49567645651). Only when every office that names a country names the
+ * same one, and only from a country stated in the office text: a city alone ("Atlanta, Georgia") is the employer's
+ * address, not where a remote job is open, and never places it.
+ */
+export function greenhouseLocationText(job: { location?: { name?: string | null } | null; offices?: GreenhouseOffice[] | null }): string | null {
+  const given = job.location?.name ?? null
+  const bare = given ? BARE_LOCATION.exec(given) : null
+  if (!given || !bare || !job.offices?.length) return given
+  const placed: Array<{ text: string; country: string }> = []
+  for (const office of job.offices) {
+    const location = typeof office.location === 'string' ? office.location : office.location?.name
+    for (const text of [location, office.name]) {
+      const t = text?.trim()
+      // "Georgia" is a US state as well as a country: never read it alone.
+      const country = t && !/\bgeorgia\b/i.test(t) ? countryFromText(t) : null
+      if (t && country) {
+        placed.push({ text: t, country })
+        break
+      }
+    }
+  }
+  if (!placed.length || new Set(placed.map((p) => p.country)).size !== 1) return given
+  const word = bare[1]
+  const pick = placed.find((p) => new RegExp(`\\b${word}\\b`, 'i').test(p.text)) ?? placed[0]
+  return new RegExp(`\\b${word}\\b`, 'i').test(pick.text) ? pick.text : `${given.trim()} - ${pick.text}`
+}
+
 /**
  * Extract the Greenhouse "board slug" from various possible atsUrl formats.
  *
@@ -33,7 +68,7 @@ interface GreenhouseJobsResponse {
  *  - https://boards.greenhouse.io/embed/job_board?for=scaleai
  *  - https://boards-api.greenhouse.io/v1/boards/scaleai/jobs
  */
-function extractBoardSlug(atsUrl: string): string | null {
+export function extractBoardSlug(atsUrl: string): string | null {
   let url: URL
   try {
     url = new URL(atsUrl)
@@ -129,7 +164,7 @@ export async function scrapeGreenhouse(atsUrl: string): Promise<AtsJob[]> {
       const externalId = String(job.id)
       const title = job.title || 'Untitled'
       const url = job.absolute_url
-      const locationText = job.location?.name ?? null
+      const locationText = greenhouseLocationText(job)
 
       // `first_published_at` does not exist on the board API, so every Greenhouse job had no posting date and its
       // JobPosting datePosted fell back to the day we first stored it (seen live 2026-11-09).
