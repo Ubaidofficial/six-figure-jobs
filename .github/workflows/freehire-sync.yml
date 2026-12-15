@@ -9,13 +9,16 @@ name: freehire daily sync
 # "Scheduled Job Scraper" workflow, which is no longer needed for jobs now that freehire is the source.
 
 on:
-  # No GitHub `schedule:` since 2026-11-29 (owner's request): a cron job on the owner's VPS starts this workflow every
-  # hour through the API with planned=true (see that input below), which the plan job treats exactly like a scheduled run.
-  # GitHub's own hourly cron ran as well until then and doubled the runs (~48 a day instead of 24): GitHub starts
-  # scheduled runs hours late and drops some (2026-11-12: the 11:17 and 17:17 runs never started; 2026-11-13: one run in
-  # 13 hours), which is why the VPS cron was added; it fired every hour without a gap from 2026-11-23 to 2026-11-29.
-  # If the VPS cron stops, nothing runs on its own: restore `schedule: - cron: "17 * * * *"` here (the conditions below
-  # still accept github.event_name == 'schedule').
+  # Two hourly triggers, so one that stops does not stop the sync. A cron job on the owner's VPS starts this workflow at
+  # :47 through the API with planned=true (see that input below), which the plan job treats exactly like a scheduled run;
+  # GitHub's own cron at :17 is the backup. GitHub starts scheduled runs hours late and drops some (2026-11-12: the 11:17
+  # and 17:17 runs never started; 2026-11-13: one run in 13 hours), which is why the VPS cron was added, and the GitHub
+  # schedule was removed on 2026-11-29 (owner's request) because the two doubled the runs. It is back since 2026-12-15
+  # (owner's request): the VPS cron started nothing after 2026-12-13 16:47 UTC, so no freehire sync ran for 46 hours.
+  # Two triggers cost nothing extra: the plan job counts every earlier run, whichever trigger started it, so the second
+  # trigger of a stretch gets 'skip' (a few seconds).
+  schedule:
+    - cron: "17 * * * *"
   # Each hourly run, the plan job decides what runs (scripts/freehire-plan.js):
     # - full run (every step below): when no full run started in the last 11.5 hours (twice a day since 2026-11-25; it was 20)
     # - light run, 5.5+ hours after the last sync (owner's request 2026-11-12: new jobs within hours, not once a day):
