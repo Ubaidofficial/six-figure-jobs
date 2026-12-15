@@ -33,7 +33,7 @@ interface GreenhouseJobsResponse {
  *  - https://boards.greenhouse.io/embed/job_board?for=scaleai
  *  - https://boards-api.greenhouse.io/v1/boards/scaleai/jobs
  */
-function extractBoardSlug(atsUrl: string): string | null {
+export function extractBoardSlug(atsUrl: string): string | null {
   let url: URL
   try {
     url = new URL(atsUrl)
