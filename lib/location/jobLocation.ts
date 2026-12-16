@@ -144,6 +144,15 @@ export function isPlaceholderLocation(text: unknown): boolean {
  */
 export function countryFromText(text: unknown): string | null {
   if (typeof text !== 'string') return null
+  const code = countryFromTextOnce(text)
+  // "Remote-United-States": a location written as one hyphenated word (Acquia's Greenhouse board; 2026-12-16 quality
+  // snapshot, missing_country). Read again with spaces, only when the text has no space at all and the first read found
+  // nothing, so a place with a hyphen in its name ("Winston-Salem", "Baden-Württemberg") reads as it did.
+  if (code || /\s/.test(text) || !/\p{L}-\p{L}/u.test(text)) return code
+  return countryFromTextOnce(text.replace(/-/g, ' '))
+}
+
+function countryFromTextOnce(text: string): string | null {
   // "Remote - US East": a direction right after the country is part of it (not "East Timor" or "West Virginia": only after us/usa).
   // A direction right before it too: "North East USA", "Remote (Central US)" (missing_country, 2026-12-10).
   const lower = text
