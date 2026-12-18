@@ -360,3 +360,21 @@ describe('processLocation: metro, HQ, underscores, "within the UK" and LinkedIn 
     expect(r === null || r === 'CA').toBe(true)
   })
 })
+
+// 2026-12-16 quality snapshot (missing_country): Acquia's Greenhouse board writes "Remote-United-States", one hyphenated
+// word, so no country was read.
+describe('a location written as one hyphenated word', () => {
+  it.each([
+    ['Remote-United-States', 'USD', 'US'],
+    ['Remote-US', 'USD', 'US'],
+    ['Remote-Canada', 'CAD', 'CA'],
+    ['Hybrid-Germany', 'EUR', 'DE'],
+  ])('reads "%s" (%s) as %s', (locationText, salaryCurrency, cc) => {
+    expect(processLocation(job({ locationText, salaryCurrency, source: 'ats:greenhouse' })).countryCode).toBe(cc)
+  })
+
+  it('still gives no country to a hyphenated region', () => {
+    expect(processLocation(job({ locationText: 'Remote-Worldwide', salaryCurrency: 'USD' })).countryCode).toBeNull()
+    expect(processLocation(job({ locationText: 'Remote-Europe', salaryCurrency: 'EUR' })).countryCode).toBeNull()
+  })
+})
