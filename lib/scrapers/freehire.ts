@@ -38,6 +38,10 @@ export const MAX_LISTED_AGE_DAYS = 30
 // freehire refuses offset + limit > 10000, so one query can reach at most this many newest jobs.
 const MAX_OFFSET = 10_000
 const LOOKBACK_DAYS = Number(process.env.FREEHIRE_LOOKBACK_DAYS) || 30
+// Requests a minute the freehire reads keep to (the closed check's pace, the company lookups). 270 since 2026-12-22, when
+// the owner's API plan (1,200 a minute) ended and a free account key took over (owner's request, 2026-12-21: 300 a minute,
+// shared by every read). Set FREEHIRE_REQUESTS_PER_MINUTE (e.g. 1100) when the key is on a paid plan again.
+export const FREEHIRE_REQUESTS_PER_MINUTE = Number(process.env.FREEHIRE_REQUESTS_PER_MINUTE) || 270
 // freehire's API docs (freehire.me/docs/api, "API plans", read 2026-11-22): the API plan allows 1,200 requests a minute
 // with no daily cap (300 without a plan key), and "requests carrying offset ... pass through separate per-IP nginx limits
 // of 2 requests per second each, including paid requests" (bursts of 50 allowed). Every search page carries offset, so
@@ -136,6 +140,8 @@ export type FreehireJob = {
   public_slug: string
   external_id?: string | null
   url: string
+  /** freehire's redirect to the posting (https://freehire.me/api/v1/go/{slug}); set on every public read. */
+  apply_url?: string | null
   title: string
   company?: string | null
   company_slug?: string | null
@@ -369,7 +375,7 @@ export function freehireListing(
 /** Map a freehire record to the board ingest input, or null if it must not be published. */
 export function mapFreehireJob(job: FreehireJob, now: number = Date.now()): BoardJobInput | null {
   const listing = freehireListing(job, now)
-  // `url` is the employer's own posting; the public reads leave it empty (see fetchOriginalLink).
+  // `url` is the employer's own posting, or freehire's redirect when the key has no API plan (fillOriginalLinks).
   if (!listing || !job.url) return null
   const e = job.enrichment ?? {}
   const { salaryMin, salaryMax, currency, payQuote, deadline } = listing
@@ -581,9 +587,12 @@ async function linkSlot(): Promise<void> {
   if (at > now) await sleep(at - now)
 }
 
+/** freehire refused the key (401/403): it is missing, or not on an API plan, so /data/jobs gives no employer links. */
+export class DataLinksRefused extends Error {}
+
 /**
  * GET a freehire API path with the key, through the link pace (linkSlot): the JSON, or null on a 404. A 401/403 throws
- * (the key is missing or not on an API plan), a 429 waits as freehire asks, a dropped connection is retried.
+ * DataLinksRefused, a 429 waits as freehire asks, a dropped connection is retried.
  */
 async function freehireGet<T>(url: string): Promise<T | null> {
   for (let attempt = 0; ; attempt++) {
@@ -594,9 +603,7 @@ async function freehireGet<T>(url: string): Promise<T | null> {
       const response = (error as { response?: { status?: number; headers?: Record<string, string> } }).response
       if (response?.status === 404) return null
       if (response?.status === 401 || response?.status === 403) {
-        throw new Error(
-          `freehire /data/jobs answered ${response.status}: the employer links need FREEHIRE_API_KEY on an API plan. Without them no freehire job can be listed.`,
-        )
+        throw new DataLinksRefused(`freehire answered ${response.status} on ${url}: FREEHIRE_API_KEY is missing or not on an API plan.`)
       }
       if (response?.status === 429 && attempt < 4) {
         const decision = decideRateLimitWait(response.headers?.['retry-after'])
@@ -661,11 +668,29 @@ function needsDirectLink(url: string): boolean {
   return isJobBoardApplyUrl(url) || isAggregatorApplyUrl(url, 'board:freehire')
 }
 
+/** Set once /data/jobs refuses the key (no API plan): from then on, for the rest of the process, jobs use freehire's redirect. */
+let dataLinksRefused = false
+
+/** freehire's own redirect to a posting, the link a key without an API plan gets (`apply_url`). */
+function freehireRedirect(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    const u = new URL(url)
+    return u.hostname === 'freehire.me' && u.pathname.startsWith('/api/v1/go/') ? url : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Fill in `url` on the jobs that would be published and lack it, from /data/jobs/{slug}; where that link goes to a job
  * board or an aggregator (needsDirectLink; a job's own `url` too, e.g. an Adzuna or Dice posting), look for the
- * employer's own link (findDirectLink) and use it, keeping the original link when there is none. `known` holds the links settled this run (a job can come up in more than
- * one market). Returns how many jobs were looked up and how many board links were replaced.
+ * employer's own link (findDirectLink) and use it, keeping the original link when there is none. When /data/jobs refuses
+ * the key (no API plan: the owner's plan ended 2026-12-22 and a free key took over, owner's request 2026-12-21), a job
+ * without a link takes freehire's redirect (`apply_url`), which sends the applicant on to the posting; the ingest never lets
+ * it replace an employer link a job already has (freehire.me is in JOB_BOARD_DOMAINS). With the key on an API plan, a job
+ * /data/jobs has no link for is still not listed. `known` holds the links settled this run (a job can come up in more
+ * than one market). Returns how many jobs were looked up and how many board links were replaced.
  */
 export async function fillOriginalLinks(
   jobs: FreehireJob[],
@@ -676,22 +701,36 @@ export async function fillOriginalLinks(
   const fresh = todo.filter((j) => !known.has(j.public_slug!))
   let i = 0
   let direct = 0
+  const refused = (error: unknown) => {
+    if (!(error instanceof DataLinksRefused)) throw error
+    if (!dataLinksRefused) console.warn(`[freehire] ${error.message} Jobs without a link use freehire's redirect.`)
+    dataLinksRefused = true
+  }
   const worker = async () => {
     while (i < fresh.length) {
       const job = fresh[i++]
       const slug = job.public_slug!
       let url: string | null = job.url || null
       let sourceUrl: string | null | undefined = null
-      if (!url) {
-        const data = await deps.dataJob(slug)
-        url = typeof data?.url === 'string' && data.url ? data.url : null
-        sourceUrl = data?.source_url
+      if (!url && !dataLinksRefused) {
+        try {
+          const data = await deps.dataJob(slug)
+          url = typeof data?.url === 'string' && data.url ? data.url : null
+          sourceUrl = data?.source_url
+        } catch (error) {
+          refused(error)
+        }
       }
-      if (url && needsDirectLink(url)) {
-        const found = await findDirectLink(slug, url, sourceUrl, deps)
-        if (found) {
-          url = found.url
-          direct++
+      if (!url && dataLinksRefused) url = freehireRedirect(job.apply_url)
+      if (url && !dataLinksRefused && needsDirectLink(url)) {
+        try {
+          const found = await findDirectLink(slug, url, sourceUrl, deps)
+          if (found) {
+            url = found.url
+            direct++
+          }
+        } catch (error) {
+          refused(error)
         }
       }
       known.set(slug, url)
@@ -700,6 +739,11 @@ export async function fillOriginalLinks(
   await Promise.all(Array.from({ length: Math.min(LINK_CONCURRENCY, fresh.length) }, worker))
   for (const job of todo) job.url = known.get(job.public_slug!) ?? ''
   return { read: fresh.length, direct }
+}
+
+/** Test hook: forget that /data/jobs refused the key. */
+export function resetDataLinksRefused(): void {
+  dataLinksRefused = false
 }
 
 export type FreehireCollected = {
@@ -868,7 +912,8 @@ export function companyProfileFrom(company: unknown): CompanyProfile {
 export async function loadFreehireCompanies(
   slugs: string[],
   fetchFn: typeof fetch = fetch,
-  pauseMs = 150,
+  // Three workers, each pausing this long after a lookup, stay under FREEHIRE_REQUESTS_PER_MINUTE (150 ms on the API plan).
+  pauseMs = Math.ceil((3 * 60_000) / FREEHIRE_REQUESTS_PER_MINUTE),
   budgetMs = 4 * 60_000,
   /** Filled with every slug freehire answered for (profile or not); one cut short by the time budget or an error is not. */
   answered?: Set<string>,
@@ -928,7 +973,8 @@ export async function loadFreehireCompanies(
 export async function loadFreehireCompanyWebsites(
   slugs: string[],
   fetchFn: typeof fetch = fetch,
-  pauseMs = 150,
+  // Three workers, each pausing this long after a lookup, stay under FREEHIRE_REQUESTS_PER_MINUTE (150 ms on the API plan).
+  pauseMs = Math.ceil((3 * 60_000) / FREEHIRE_REQUESTS_PER_MINUTE),
   budgetMs = 4 * 60_000,
   answered?: Set<string>,
 ): Promise<Map<string, string>> {

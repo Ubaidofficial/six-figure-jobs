@@ -2,6 +2,7 @@ import axios from 'axios'
 
 import {
   DEFAULT_REQUEST_GAP_MS,
+  MAX_LOOKUPS_PER_RUN,
   checkClosedFreehireJobs,
   lookupFreehireJob,
   resolveFreehireSlug,
@@ -306,9 +307,10 @@ describe('keeping open jobs alive and upgrading truncated descriptions', () => {
 })
 
 describe('closed check pacing', () => {
-  it('runs at 1,100+ a minute and never above the API plan\'s 1,200', () => {
-    expect(60_000 / DEFAULT_REQUEST_GAP_MS).toBeGreaterThanOrEqual(1100)
-    expect(60_000 / DEFAULT_REQUEST_GAP_MS).toBeLessThanOrEqual(1200)
+  it('stays under the free key\'s 300 a minute, and looks up no more than fits in the 30-minute step', () => {
+    expect(60_000 / DEFAULT_REQUEST_GAP_MS).toBeGreaterThanOrEqual(250)
+    expect(60_000 / DEFAULT_REQUEST_GAP_MS).toBeLessThanOrEqual(300)
+    expect((MAX_LOOKUPS_PER_RUN * DEFAULT_REQUEST_GAP_MS) / 60_000).toBeLessThanOrEqual(26)
   })
 
   it('spaces request starts across all workers, however fast freehire answers', async () => {

@@ -30,10 +30,12 @@ const AGGREGATOR_APPLY_HOSTS = [
  * many freehire jobs' apply buttons. The owner chose (2026-11-26) to replace such a link with the employer's own where one
  * can be found (lib/scrapers/freehireDirectLink.ts) and to keep it where none can: these are NOT in
  * AGGREGATOR_APPLY_HOSTS, so the link is not dropped. Brands match any country domain (efinancialcareers.co.uk,
- * indeed.de); the others match their own domain and its subdomains.
+ * indeed.de); the others match their own domain and its subdomains. freehire.me (2026-12-21): its redirect, the link a
+ * freehire job gets without an API plan, may stand in for a job that has no other link but never replaces an employer link.
  */
 export const JOB_BOARD_BRANDS = ['linkedin', 'xing', 'indeed', 'glassdoor', 'adzuna', 'stepstone', 'monster', 'efinancialcareers', 'jooble', 'careerjet', 'jobrapido']
 export const JOB_BOARD_DOMAINS = [
+  'freehire.me',
   'ziprecruiter.com', 'totaljobs.com', 'reed.co.uk', 'cwjobs.co.uk', 'seek.com.au', 'seek.co.nz', 'careerbuilder.com',
   'simplyhired.com', 'jobgether.com', 'karriere.at', 'cadremploi.fr', 'whatjobs.com', 'jobbank.gc.ca', 'jobup.ch',
   'jobs.ch', 'rocket-match.de', 'powertofly.com', 'devglobaljobs.com', 'hellowork.com', 'clearancejobs.com',

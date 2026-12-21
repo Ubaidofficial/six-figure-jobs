@@ -1,5 +1,6 @@
 import axios from 'axios'
-import { collectFreehireJobs, type FreehireJob } from '../../lib/scrapers/freehire'
+import { collectFreehireJobs, resetDataLinksRefused, type FreehireJob } from '../../lib/scrapers/freehire'
+import { isJobBoardApplyUrl } from '../../lib/jobs/applyUrl'
 
 jest.mock('axios')
 const get = axios.get as jest.Mock
@@ -33,7 +34,10 @@ async function withImmediateTimers<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 describe('freehire employer links from /data/jobs', () => {
-  beforeEach(() => get.mockReset())
+  beforeEach(() => {
+    get.mockReset()
+    resetDataLinksRefused()
+  })
 
   it('reads the link for each job it would publish, once, and lists the job under the employer link', async () => {
     const jobs = [rec(1), rec(2, { closed_at: '2026-11-20T00:00:00Z' }), rec(3, { url: 'https://boards.greenhouse.io/acme/jobs/3?utm_source=freehire.me' })]
@@ -61,14 +65,33 @@ describe('freehire employer links from /data/jobs', () => {
     expect(r.errors).toEqual([])
   })
 
-  it('reports an error, not an empty run, when the key cannot read /data/jobs', async () => {
+  it('lists jobs under freehire\'s redirect when the key has no API plan (/data/jobs answers 403), asking /data/jobs once', async () => {
+    const redirect = (i: number) => `https://freehire.me/api/v1/go/slug-${i}?src=web`
     get.mockImplementation(async (url: string) => {
-      if (url.includes('/data/jobs/')) throw Object.assign(new Error('401'), { response: { status: 401 } })
-      return search([rec(1)])
+      if (url.includes('/data/jobs/')) throw Object.assign(new Error('403'), { response: { status: 403 } })
+      return search([1, 2, 3].map((i) => rec(i, { apply_url: redirect(i) })))
     })
     const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
-    expect(r.errors.length).toBeGreaterThan(0)
-    expect(r.errors[0]).toMatch(/FREEHIRE_API_KEY/)
+    expect(r.errors).toEqual([])
+    const byId = new Map(r.inputs.map((i) => [i.externalId, i]))
+    expect(byId.get('ext-1')?.applyUrl).toBe(redirect(1))
+    expect(byId.get('ext-3')?.applyUrl).toBe(redirect(3))
+    // The first refusal settles it: the other jobs are not asked (LINK_CONCURRENCY workers may each have asked once).
+    expect(get.mock.calls.filter((c) => String(c[0]).includes('/data/jobs/')).length).toBeLessThanOrEqual(4)
+  })
+
+  it('takes no link but freehire\'s own redirect from apply_url', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url.includes('/data/jobs/')) throw Object.assign(new Error('401'), { response: { status: 401 } })
+      return search([rec(1, { apply_url: 'https://elsewhere.example/jobs/1' })])
+    })
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.inputs).toEqual([])
+  })
+
+  it('treats freehire\'s redirect as a job-board link, so it never replaces an employer link a job already has', () => {
+    expect(isJobBoardApplyUrl('https://freehire.me/api/v1/go/slug-1?src=web')).toBe(true)
+    expect(isJobBoardApplyUrl('https://jobs.ashbyhq.com/acme/1')).toBe(false)
   })
 })
 

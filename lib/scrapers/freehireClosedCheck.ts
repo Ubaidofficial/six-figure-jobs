@@ -26,7 +26,7 @@ import { prisma } from '../prisma'
 import { expireJobsByIds } from '../jobs/expiry'
 import { isFullerDescription, sanitizeJobDescriptionFields } from '../jobs/descriptionCleaning'
 import { makeBoardSource } from '../ingest/sourcePriority'
-import { decideRateLimitWait, freehireHeaders, isListableByReality, type FreehireJob } from './freehire'
+import { decideRateLimitWait, FREEHIRE_REQUESTS_PER_MINUTE, freehireHeaders, isListableByReality, type FreehireJob } from './freehire'
 
 const JOB_URL = 'https://freehire.me/api/v1/jobs'
 const SEARCH_URL = 'https://freehire.me/api/v1/jobs/search'
@@ -39,9 +39,10 @@ export const MAX_CLOSE_FRACTION = 0.4
  * 2,000 (full) and 1,000 (light). The owner's API plan (2026-11-22) has no daily cap and allows 1,200 requests a minute
  * (`limit=1200` in the sync log of 2026-11-22 20:01 UTC). At DEFAULT_REQUEST_GAP_MS the check runs at about 1,111 a
  * minute, so 10,000 take about 9 minutes, and the four or so runs a day look at every active job (16,433 that day)
- * about twice a day.
+ * about twice a day. Since 2026-12-22 the key is a free account's (300 a minute, FREEHIRE_REQUESTS_PER_MINUTE): a run
+ * looks up at most 25 minutes' worth (6,750 at 270 a minute), inside the step's 30-minute limit.
  */
-export const MAX_LOOKUPS_PER_RUN = 10_000
+export const MAX_LOOKUPS_PER_RUN = Math.min(10_000, FREEHIRE_REQUESTS_PER_MINUTE * 25)
 
 /**
  * One request starts every DEFAULT_REQUEST_GAP_MS across all workers together (owner's request, 2026-11-22: "1100+ a
@@ -51,7 +52,8 @@ export const MAX_LOOKUPS_PER_RUN = 10_000
  * answer. These requests carry no `offset`, so freehire's per-IP 2-a-second offset limit does not apply.
  */
 export const DEFAULT_CONCURRENCY = 16
-export const DEFAULT_REQUEST_GAP_MS = 54
+// 54 ms (1,111 a minute) on the API plan; 223 ms (269 a minute) at the free key's FREEHIRE_REQUESTS_PER_MINUTE since 2026-12-22.
+export const DEFAULT_REQUEST_GAP_MS = Math.ceil(60_000 / FREEHIRE_REQUESTS_PER_MINUTE)
 
 /** `quota`: freehire refused with a long Retry-After, i.e. the key's daily quota is used up; no lookup will work now. */
 export type Lookup =
