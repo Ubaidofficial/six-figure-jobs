@@ -378,3 +378,16 @@ describe('a location written as one hyphenated word', () => {
     expect(processLocation(job({ locationText: 'Remote-Europe', salaryCurrency: 'EUR' })).countryCode).toBeNull()
   })
 })
+
+// 2026-12-26 database audit (missing_country): a remote job at "taiwan" had no country, and an on-site job at
+// "Taipei, Taiwan" paid in dollars was read as the US. Taiwan is not a UN member state, so no country table named it.
+describe('Taiwan', () => {
+  it.each([
+    ['taiwan', 'USD', 'remote'],
+    ['Taipei, Taiwan', 'USD', 'onsite'],
+    ['Taiwan', 'TWD', 'onsite'],
+    ['Remote - Taiwan', undefined, 'remote'],
+  ])('reads "%s" (%s, %s) as Taiwan', (locationText, salaryCurrency, workplaceType) => {
+    expect(processLocation(job({ locationText, salaryCurrency, workplaceType } as Partial<ScrapedJobInput>)).countryCode).toBe('TW')
+  })
+})
