@@ -15,7 +15,8 @@ const AMOUNT = String.raw`[$£€]?(?:\d(?:[.,]\d{3})+|\d{2,3}(?:[.,]\d{3})*)(?:
 // alone (2026-12-07), as the pay readers never take OTE.
 // "Up to $130,000 annually", "$400k - $500k salary", "$400K–$500K+ Potential", "$150,000-$300,000 CAD", "Upto $400,000"
 // (2026-12-14 database audit, odd_title).
-const PAY = String.raw`(?:(?:up\s*)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?|annually|salary|potential|USD|CAD|EUR|GBP))?!?`
+// "Salary - $160,000", "Salary: $120k" (2026-12-26 database audit, odd_title).
+const PAY = String.raw`(?:salary\s*[:\-–]?\s*)?(?:(?:up\s*)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?|annually|salary|potential|USD|CAD|EUR|GBP))?!?`
 // What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
 // (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
 // after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director"). "+ Productivity Incentives"
@@ -62,9 +63,13 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
     if (isPay(core)) return ''
     // Pay as one comma-separated part: "(Remote, Full-time, $200k–$300k/yr)" -> "(Remote, Full-time)" (2026-11-30 quality
     // snapshot). Split on ", " only, so "$140,000" stays one amount.
-    const parts = inner.split(/\s*,\s+/)
-    const kept = parts.filter((p) => !isPay(p))
-    return kept.length > 0 && kept.length < parts.length ? whole.replace(inner, kept.join(', ')) : whole
+    // " | " separates too: "(Remote | $400K–$800K/year)" -> "(Remote)" (2026-12-26 database audit). Each kept part keeps
+    // the separator that came before it.
+    const pieces = inner.split(/(\s*,\s+|\s+\|\s+)/)
+    const items = pieces.filter((_, i) => i % 2 === 0)
+    const keptIdx = items.flatMap((p, i) => (isPay(p) ? [] : [i]))
+    if (keptIdx.length === 0 || keptIdx.length === items.length) return whole
+    return whole.replace(inner, keptIdx.map((idx, k) => (k === 0 ? '' : pieces[idx * 2 - 1]) + items[idx]).join(''))
   })
 
   // 2b. Pay as a whole middle part: "Corporate Senior Associate - $225K-$275K - New York, Remote" (2026-12-01 quality
