@@ -181,6 +181,24 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle(title)).toBe(title)
   })
 
+  // 2026-12-26 database audit (odd_title): pay as a " | " part inside brackets, and pay written "Salary - $160,000".
+  it.each([
+    ['Financial Research Scientist (Remote | $400K–$800K/year)', 'Financial Research Scientist (Remote)'],
+    ['Legal Researcher (Remote | $400K–$800K/year)', 'Legal Researcher (Remote)'],
+    ['Electrical Hardware Engineer, San Francisco, CA (Salary - $160,000)', 'Electrical Hardware Engineer, San Francisco, CA'],
+    ['Data Engineer (Hybrid | London | £90k)', 'Data Engineer (Hybrid | London)'],
+  ])('cleans "%s" (live, 2026-12-26)', (title, cleaned) => {
+    expect(cleanJobTitle(title)).toBe(cleaned)
+  })
+
+  it.each([
+    // Bonuses and OTE in brackets stay, as decided on 2026-12-07.
+    'Physician - PACE ($25K Sign-On Bonus)',
+    'Sales Lead (Remote | $200K OTE)',
+  ])('still leaves "%s" alone (2026-12-26)', (title) => {
+    expect(cleanJobTitle(title)).toBe(title)
+  })
+
   it.each([
     // Amounts that are not the job's pay stay.
     'Key Account Executive (Accounts $50 million - $1 billion) - Eastern US',
