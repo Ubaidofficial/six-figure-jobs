@@ -115,6 +115,9 @@ const COUNTRY_ALIASES: Record<string, string> = {
   // 2026-12-06 snapshot (missing_country): "UAE" (jobicy), and Saudi Arabia's usual short form.
   uae: 'AE',
   ksa: 'SA',
+  // 2026-12-26 database audit (missing_country): Taiwan is not a UN member state, so no table above named it, and
+  // "Taipei, Taiwan" paid in dollars fell through to the currency and was read as the US.
+  taiwan: 'TW',
 }
 
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").
