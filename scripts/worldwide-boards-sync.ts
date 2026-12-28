@@ -4,12 +4,14 @@
 //   npm run sync:worldwide-boards -- --dry-run   fetch + map only, no database writes
 //   npm run sync:worldwide-boards                real ingest (needs DATABASE_URL)
 import { prisma } from '../lib/prisma'
+import { flushPayObservations } from '../lib/salary/payObservations'
 import { syncWorldwideBoards } from '../lib/scrapers/worldwideBoards'
 
 const dryRun = process.argv.includes('--dry-run')
 
 syncWorldwideBoards({ dryRun })
-  .then((byBoard) => {
+  .then(async (byBoard) => {
+    if (!dryRun) await flushPayObservations() // the last postings below the pay floor queued by the ingest
     for (const [board, s] of Object.entries(byBoard)) {
       console.log(`${board}${dryRun ? ' (DRY RUN)' : ''}: created=${s.created} updated=${s.updated} skipped=${s.skipped}${s.error ? ` error=${s.error}` : ''}`)
     }

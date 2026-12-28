@@ -171,10 +171,11 @@ jobs:
         run: npm run sync:fourdayweek
       # Worldwide-remote jobs from We Work Remotely (RSS) and Himalayas (search API), which freehire barely carries.
       # Independent of the steps above; a failure here does not stop the steps below.
+      # 20 minutes since 2026-12-28 (it was 10): about 1,850 jobs, saved 4 companies at a time, take an estimated 10-11.
       - name: Sync worldwide remote boards
         if: ${{ !cancelled() && env.LIGHT_RUN != 'true' }}
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: npm run sync:worldwide-boards
       # Job boards that state pay and that freehire does not carry (owner's request 2026-11-15; before this nothing ran them:
       # their old runner, daily-scrape.yml, was disabled by GitHub on 2026-10-08). The dry run of 2026-11-15 would have

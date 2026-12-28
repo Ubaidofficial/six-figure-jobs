@@ -15,8 +15,9 @@
 // Neither board gives the employer's own apply link, so these jobs apply on the board (lib/jobs/applyUrl.ts,
 // OWN_BOARD_APPLY_HOSTS; the owner's choice, 2026-11-10).
 
-import { ingestBoardJob, type BoardJobInput } from '../jobs/ingestBoardJob'
-import { addBoardIngestResult, errorStats, type ScraperStats } from './scraperStats'
+import type { BoardJobInput } from '../jobs/ingestBoardJob'
+import { ingestByCompany } from './ingestByCompany'
+import { errorStats, type ScraperStats } from './scraperStats'
 
 const UA = '6FigJobs/1.0 (+https://www.6figjobs.com)'
 
@@ -254,7 +255,7 @@ export async function syncWorldwideBoards(opts: { dryRun?: boolean } = {}): Prom
         out[board] = { ...stats, skipped: jobs.length }
         continue
       }
-      for (const job of jobs) addBoardIngestResult(stats, await ingestBoardJob(board, job))
+      await ingestByCompany(board, jobs, stats)
       console.log(`[${board}] created=${stats.created} updated=${stats.updated} skipped=${stats.skipped}`)
       out[board] = stats
     } catch (error) {
