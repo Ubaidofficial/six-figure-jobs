@@ -1401,8 +1401,19 @@ export function processLocation(input: ScrapedJobInput) {
   // England), and the euro never names a country ("Kerestinec, HR" is in Croatia).
   // "Greater Hamburg Area", "Greater Munich Metropolitan Area" (LinkedIn's names for a city's area) are that city.
   const metroCity = (s: string | null) => s?.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '') ?? null
+  // "Dortmund (DE)", "Dublin (NOCC)": a note in brackets after the city (2026-12-28 database audit, missing_country). A
+  // two-letter code in the bracket must be the city's own country ("Paris (TX)" is not Paris, France).
+  const bracketedCity = (s: string | null): string | null => {
+    const m = s?.match(/^(.+?)\s*\(([^()]*)\)\s*$/)
+    if (!m) return null
+    const cc = countryFromCity(m[1])
+    return cc && (!/^[a-z]{2}$/i.test(m[2].trim()) || m[2].trim().toUpperCase() === cc) ? cc : null
+  }
   const byCity =
-    countryFromCity(location.city) ?? countryFromCity(location.country) ?? countryFromCity(metroCity(location.city)) // "Mitte, Berlin": the last segment is a city
+    countryFromCity(location.city) ??
+    countryFromCity(location.country) ?? // "Mitte, Berlin": the last segment is a city
+    countryFromCity(metroCity(location.city)) ??
+    bracketedCity(location.city)
   // The source's own stated country (Workday, Oracle, freehire with one listed country) places "Barmen, Wuppertal",
   // "Rotterdam - Hofplein 19" or a remote "Chicago" that the text alone cannot (quality finding `missing_country`,
   // 2026-11-25). It comes after the text, so a country the text names still wins; and a remote job whose text names no
