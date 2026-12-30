@@ -617,7 +617,7 @@ async function upgradeJob(
     // Update source info
     source: input.source,
     sourcePriority: priority,
-    dedupeKey,
+    dedupeKey: await dedupeKeyToStore(existing, company, dedupeKey),
     externalId: input.externalId,
     isUnverifiedBoardJob: false, // Upgraded jobs are verified
 
@@ -727,14 +727,15 @@ async function refreshJob(
   dedupeKey: string,
 ): Promise<IngestResult> {
   const sourceExpiresAt = getSourceExpirationDate(input)
+  // A job stored under an ATS identifier as its company moves to the real company once the name is recovered.
+  const relink = relinkToRepairedCompany(existing, company, dedupeKey)
+  if (relink.dedupeKey) relink.dedupeKey = await dedupeKeyToStore(existing, company, relink.dedupeKey)
   const updateData: any = {
     lastSeenAt: new Date(),
     updatedAt: new Date(),
     isExpired: false,
     shortId: getShortStableIdForJobId(existing.id),
-    // A job stored under an ATS identifier as its company moves to the real company once the name is recovered. If a
-    // job with the same title and place already existed there it would have been matched first, so this cannot collide.
-    ...relinkToRepairedCompany(existing, company, dedupeKey),
+    ...relink,
   }
 
   // Fill in a missing description, or replace a truncated preview with the full text
@@ -902,6 +903,24 @@ async function refreshJob(
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+/**
+ * The key to write on a stored job, or undefined (leave its key alone) when another row already holds it: (companyId,
+ * dedupeKey) is unique. A re-posted job is matched to the live copy with its apply link while the old posting's row keeps
+ * the title-and-place key, so writing it failed on every sync. The copy is found again by its (source, externalId).
+ */
+async function dedupeKeyToStore(
+  existing: IngestExistingJob,
+  company: ResolvedCompany,
+  dedupeKey: string,
+): Promise<string | undefined> {
+  if (existing.companyId === company.id && existing.dedupeKey === dedupeKey) return dedupeKey
+  const holder = await prisma.job.findFirst({
+    where: { companyId: company.id, dedupeKey, id: { not: existing.id } },
+    select: { id: true },
+  })
+  return holder ? undefined : dedupeKey
+}
 
 function existingJobSelect() {
   return {
