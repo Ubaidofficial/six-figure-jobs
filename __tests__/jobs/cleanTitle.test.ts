@@ -222,6 +222,24 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle(title)).toBe(title)
   })
 
+  // 2026-12-31 database audit (odd_title): "Base +" with nothing after the plus.
+  it.each([
+    [
+      'Family Medicine Physician | $280K–$320K Base + | Seattle, WA | 4-Day Workweek',
+      'Family Medicine Physician | Seattle, WA | 4-Day Workweek',
+    ],
+    ['Hospitalist - $300k base+', 'Hospitalist'],
+  ])('cleans "%s" (live, 2026-12-31)', (title, cleaned) => {
+    expect(cleanJobTitle(title)).toBe(cleaned)
+  })
+
+  it.each([
+    // A bonus after the plus is still kept, as decided on 2026-12-07.
+    'Ohio Licensed NP - Full-Time Primary Care - $110K-$130K + $5K Sign-On',
+  ])('still leaves "%s" alone (2026-12-31)', (title) => {
+    expect(cleanJobTitle(title)).toBe(title)
+  })
+
   it.each([
     // Amounts that are not the job's pay stay.
     'Key Account Executive (Accounts $50 million - $1 billion) - Eastern US',
