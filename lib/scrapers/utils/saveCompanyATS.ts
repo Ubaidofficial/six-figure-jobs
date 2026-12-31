@@ -2,6 +2,7 @@
 
 import slugify from 'slugify'
 
+import { detectAtsFromUrl } from '../../normalizers/ats'
 import { prisma } from '../../prisma'
 import { isSupportedAtsProvider } from '../ats/types'
 import { detectATS, getCompanyJobsUrl, isExternalToHost, type ATSType } from './detectATS'
@@ -37,7 +38,11 @@ export async function saveCompanyATS(
 
   const atsType: ATSType = detectATS(cleanedJobAtsUrl)
   if (!isSupportedAtsProvider(atsType)) return
-  const atsUrl = getCompanyJobsUrl(cleanedJobAtsUrl, atsType).replace(/\/+$/, '')
+  // getCompanyJobsUrl leaves a Workday job link as it is: save the career site it belongs to, not the one job.
+  const boardUrl = atsType === 'workday' ? detectAtsFromUrl(cleanedJobAtsUrl)?.atsUrl : getCompanyJobsUrl(cleanedJobAtsUrl, atsType)
+  if (!boardUrl) return
+  const atsUrl = boardUrl.replace(/\/+$/, '')
+  if (atsType === 'workday' && new URL(atsUrl).pathname === '/') return // names no career site, so it cannot be read
 
   let companySlug =
     slugify(cleanedCompanyName, {
@@ -55,6 +60,10 @@ export async function saveCompanyATS(
   }
 
   try {
+    // One board per company: the first one found stays. Checked first, since the write below would fail on companySlug.
+    const known = await prisma.companyATS.findUnique({ where: { companySlug }, select: { atsUrl: true } })
+    if (known && known.atsUrl !== atsUrl) return
+
     await prisma.companyATS.upsert({
       where: { atsUrl },
       update: {
