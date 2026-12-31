@@ -142,7 +142,9 @@ const TOP_LOCATION_DEFS = [
   { code: 'CA', thresholdLabel: getThresholdLabelForCountry('CA') },
   { code: 'DE', thresholdLabel: getThresholdLabelForCountry('DE') },
   { code: 'AU', thresholdLabel: getThresholdLabelForCountry('AU') },
+  { code: 'ES', thresholdLabel: getThresholdLabelForCountry('ES') },
   { code: 'NL', thresholdLabel: getThresholdLabelForCountry('NL') },
+  { code: 'IE', thresholdLabel: getThresholdLabelForCountry('IE') },
 ] as const satisfies ReadonlyArray<{ code: string; thresholdLabel: string }>
 
 // Deduped, extended role list for the search dropdown
@@ -569,7 +571,7 @@ async function loadHomePageData() {
     }
   })
   // Countries with no jobs are left out, and remote jobs open to every country get their own card after the US
-  // (people outside the listed countries asked where those are); six cards fill the 3-column grid.
+  // (people outside the listed countries asked where those are); nine cards fill the 3-column grid.
   const worldwideCount = siteCounts?.remoteWorldwide ?? 0
   const withJobs = countryCards.filter((c) => c.jobCount > 0)
   const topLocations: TopLocationCard[] = (
@@ -589,7 +591,7 @@ async function loadHomePageData() {
           ...withJobs.slice(1),
         ]
       : withJobs
-  ).slice(0, 6)
+  ).slice(0, 9)
 
   return { stats, newestPostedAt, salarySnapshot, siteCounts, bandSamples, featuredCompanies, freehireCatalog, refreshedAt, feedItems, feedAddedLastHour, newRolesCompanies, sponsors, priorityFeaturedCompanies, topLocations, salaryTiers, premiumRoles }
 }

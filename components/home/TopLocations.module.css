@@ -136,6 +136,11 @@
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* Nine cards in two columns: the last one takes the full row instead of leaving a gap. */
+  .card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 767px) {
