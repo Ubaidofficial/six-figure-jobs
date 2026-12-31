@@ -26,7 +26,7 @@ import { percentile } from '../jobs/salarySnapshot'
 import { prisma } from '../prisma'
 import { formatPay } from './roleGuideContent'
 
-/** A posting counts while a scrape has seen it within this many days (the job board scrape runs twice a week). */
+/** A posting counts while a scrape has seen it within this many days (the job board scrape runs three times a week). */
 export const OBSERVATION_WINDOW_DAYS = 14
 /** Fewest postings the "all posted pay" figures may rest on, and how many of them must be below the floor. */
 export const MIN_ALL_PAY_POSTINGS = 10
