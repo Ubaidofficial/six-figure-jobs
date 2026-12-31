@@ -39,7 +39,8 @@ describe('greenhouseLocationText: the office says where a bare "Remote" or "Hybr
 describe('greenhouseLocationText: a remote location with no country', () => {
   it.each([
     [job('Pacific Time Zone (Remote)', [{ name: 'United States (Remote)', location: 'California, United States' }]), 'United States (Remote)', 'US'],
-    [job('Anywhere UK; EMEA', [{ name: 'United Kingdom', location: 'London, Greater London, England, United Kingdom' }]), 'Anywhere UK; EMEA - United Kingdom', 'GB'],
+    // Read as the UK from its own text since "anywhere" is a filler word (2026-12-28), so no office is appended.
+    [job('Anywhere UK; EMEA', [{ name: 'United Kingdom', location: 'London, Greater London, England, United Kingdom' }]), 'Anywhere UK; EMEA', 'GB'],
   ])('%j -> "%s" (%s)', (j, text, cc) => {
     expect(greenhouseLocationText(j)).toBe(text)
     expect(processLocation({ locationText: text, workplaceType: 'remote' } as never).countryCode).toBe(cc)
