@@ -1,7 +1,7 @@
 // scripts/auditDuplicateOrigins.ts
 //
-// READ-ONLY. Where the duplicates the Data Quality Guard's self-heal expired came from. On the mornings the twice-weekly
-// scrape (daily-scrape.yml, Monday and Thursday 06:00 UTC) runs, the guard at about 07:10 expires far more duplicates
+// READ-ONLY. Where the duplicates the Data Quality Guard's self-heal expired came from. On the mornings the
+// scrape (daily-scrape.yml, Monday, Wednesday and Friday 06:00 UTC) runs, the guard at about 07:10 expires far more duplicates
 // (2026-12-07: 88 cross-source and 165 with a shared apply link; 2026-12-10: 77 and 100) than on other days (0-2). This
 // lists, for each job the self-heal expired in a time window (its updatedAt, which the self-heal sets), when it was
 // created and last seen, its source and company, and the other job with the same apply link: whether the scrape created
