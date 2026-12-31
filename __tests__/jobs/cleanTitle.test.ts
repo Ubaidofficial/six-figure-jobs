@@ -199,6 +199,29 @@ describe('cleanJobTitle', () => {
     expect(cleanJobTitle(title)).toBe(title)
   })
 
+  // 2026-12-29 database audit (odd_title): a percentage before "Equity" after the pay, and a "--" chain (two dashes).
+  it.each([
+    [
+      "Founding Product Engineer - Python | DeepTech AI | £100k-200k Base + 1-2% Equity | London, Hybrid",
+      'Founding Product Engineer - Python | DeepTech AI | London, Hybrid',
+    ],
+    ['Senior Engineer - $180k + 0.5% equity', 'Senior Engineer'],
+    [
+      'Attorney--Personal Injury Defense--Dana Point, CA--$185k-$215k--WFH options!',
+      'Attorney - Personal Injury Defense - Dana Point, CA - WFH options!',
+    ],
+  ])('cleans "%s" (live, 2026-12-29)', (title, cleaned) => {
+    expect(cleanJobTitle(title)).toBe(cleaned)
+  })
+
+  it.each([
+    // " -- " with spaces is a dash in prose, not a chain, and a "--" title with no pay is left as written.
+    'Litigation Partner -- Business & Commercial, Labor & Employment ($500K+ book required)',
+    'Attorney--Personal Injury Defense--Dana Point, CA',
+  ])('still leaves "%s" alone (2026-12-29)', (title) => {
+    expect(cleanJobTitle(title)).toBe(title)
+  })
+
   it.each([
     // Amounts that are not the job's pay stay.
     'Key Account Executive (Accounts $50 million - $1 billion) - Eastern US',

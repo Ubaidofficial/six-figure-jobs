@@ -23,7 +23,8 @@ const PAY = String.raw`(?:salary\s*[:\-–]?\s*)?(?:(?:up\s*)?to\s+|from\s+|star
 // (2026-12-10 quality snapshot, odd_title).
 // "+ Bonuses" (2026-12-14 database audit, odd_title).
 const EXTRA = String.raw`(?:equity|bonus(?:es)?|benefits|commission|incentives?)`
-const PAY_EXTRAS = new RegExp(String.raw`\s*(?:\+|\bplus\b)\s*(?:[A-Za-z]+\s+){0,2}${EXTRA}\b(?:\s*(?:and|&|\+)\s*${EXTRA})?\s*!?\s*$`, 'i')
+// A percentage before it too: "£100k-200k Base + 1-2% Equity", "$180k + 0.5% equity" (2026-12-29 database audit, odd_title).
+const PAY_EXTRAS = new RegExp(String.raw`\s*(?:\+|\bplus\b)\s*(?:(?:[A-Za-z]+|[\d.]+(?:\s*[-–]\s*[\d.]+)?%)\s+){0,2}${EXTRA}\b(?:\s*(?:and|&|\+)\s*${EXTRA})?\s*!?\s*$`, 'i')
 /** A whole segment that is only pay. A bare number needs a "$" or a "k" to count ("2025652" is a requisition id). */
 const PAY_ONLY = new RegExp(String.raw`^${PAY}$`, 'i')
 const HAS_PAY_MARK = /[$£€]|\d\s?[kKmM]\b/
@@ -48,10 +49,13 @@ export function cleanJobTitle(title: string, opts: { location?: string | null } 
   let t = title.replace(/\s+/g, ' ').trim()
 
   // 1. "A---B---City---$pay": keep the parts that are neither pay nor the job's own place, joined with " - ".
-  if (/-{3,}/.test(t)) {
+  // "A--B--City--$pay" too (two dashes, no spaces; 2026-12-29 database audit), but only when one of its parts is pay, so a
+  // "--" title with no pay is left as written and " -- " in prose is never a chain.
+  const doubleChain = /\S--\S/.test(t) && !/-{3,}/.test(t) && t.split(/(?<=\S)--(?=\S)/).some((p) => isPay(p))
+  if (/-{3,}/.test(t) || doubleChain) {
     const places = placeNames(opts.location)
     const parts = t
-      .split(/\s*-{3,}\s*/)
+      .split(doubleChain ? /(?<=\S)--(?=\S)/ : /\s*-{3,}\s*/)
       .map((p) => p.trim())
       .filter((p) => p && !isPay(p) && !places.has(p.toLowerCase()))
     if (parts.length > 0) t = parts.join(' - ')
