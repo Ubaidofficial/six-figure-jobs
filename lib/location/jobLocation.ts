@@ -118,13 +118,15 @@ const COUNTRY_ALIASES: Record<string, string> = {
   // 2026-12-26 database audit (missing_country): Taiwan is not a UN member state, so no table above named it, and
   // "Taipei, Taiwan" paid in dollars fell through to the currency and was read as the US.
   taiwan: 'TW',
+  // 2026-12-28 database audit (missing_country): the UN writes "Türkiye", so "Turkey" was in no table.
+  turkey: 'TR',
 }
 
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").
 // "Florida remote work", "Remote/Home Colorado", "TN - Tennessee - Field", "Remote: West Coast US", "Midwest US" (2026-12-02
 // audit): the work words, and a coast or the Midwest beside the country, which name no other place.
-// "within": "London or remote within the UK" (missing_country, 2026-12-13).
-const FILLER = /\b(?:remote|virtual|hybrid|in|within|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
+// "within": "London or remote within the UK" (missing_country, 2026-12-13). "anywhere": "Anywhere in the US- Remote" (2026-12-28).
+const FILLER = /\b(?:remote|virtual|hybrid|anywhere|in|within|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
 
 /**
  * Location text that says nothing about a place: hiring systems fill the field with instructions or placeholders
@@ -161,7 +163,7 @@ function countryFromTextOnce(text: string): string | null {
   const lower = text
     .toLowerCase()
     .replace(/\./g, '')
-    .replace(/\b(usa?)\s+(?:(?:east|west)\s+coast|east|west)\b/g, '$1')
+    .replace(/\b(usa?)\s+(?:(?:east|west)\s+coast|east|west|central|midwest)\b/g, '$1')
     .replace(/\b(?:(?:north|south)\s*(?:east|west)|central|midwest|east|west|(?:east|west)\s+coast)\s+(usa?)\b/g, '$1')
   // A Canadian postal code ("Waterloo, ON, CA, N2V 1C6") names Canada (missing_country, 2026-12-10).
   if (/\b[abceghjklmnprstvxy]\d[abceghj-nprstv-z] ?\d[abceghj-nprstv-z]\d\b/.test(lower) && /\b(?:ca|canada|ab|bc|mb|nb|nl|ns|nt|nu|on|pe|qc|sk|yt)\b/.test(lower)) return 'CA'
@@ -397,6 +399,14 @@ const MORE_CITIES: ReadonlyArray<readonly [string, string]> = [
   ['antwerp', 'BE'],
   ['alicante', 'ES'],
   ['pasching', 'AT'],
+  // missing_country at the 2026-12-28 database audit (Köln, Dortmund (DE), Salzburg, Limassol, Brussels).
+  ['koln', 'DE'],
+  ['cologne', 'DE'],
+  ['dortmund', 'DE'],
+  ['salzburg', 'AT'],
+  ['limassol', 'CY'],
+  ['brussels', 'BE'],
+  ['bruxelles', 'BE'],
   // US places that remote jobs paid in dollars name (missing_country, 2026-12-10; lib/ingest/index.ts namesOnlyCitiesIn).
   ['palo-alto', 'US'],
   ['new-york-city', 'US'],
