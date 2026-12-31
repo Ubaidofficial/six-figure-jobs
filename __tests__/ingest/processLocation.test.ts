@@ -391,3 +391,32 @@ describe('Taiwan', () => {
     expect(processLocation(job({ locationText, salaryCurrency, workplaceType } as Partial<ScrapedJobInput>)).countryCode).toBe('TW')
   })
 })
+
+// 2026-12-28 database audit (missing_country): places the lookups did not know.
+describe('more places read (2026-12-28)', () => {
+  it.each([
+    // The UN writes "Türkiye", so "Turkey" was in no country table.
+    ['Turkey', 'EUR', 'remote', 'TR'],
+    ['Remote - Turkey', 'USD', 'remote', 'TR'],
+    // On-site and hybrid jobs at cities the lookup did not have.
+    ['Köln', 'EUR', 'hybrid', 'DE'],
+    ['Cologne', 'EUR', 'onsite', 'DE'],
+    ['Dortmund (DE)', 'EUR', undefined, 'DE'],
+    ['Salzburg, Land Salzburg', 'EUR', 'hybrid', 'AT'],
+    ['Limassol, Limassol', 'EUR', 'hybrid', 'CY'],
+    ['Brussels', 'EUR', undefined, 'BE'],
+    ['Dublin (NOCC)', 'EUR', 'hybrid', 'IE'],
+    // A region of the US after "US", and "anywhere in the US".
+    ['Remote - US Central', 'USD', 'remote', 'US'],
+    ['Anywhere in the US- Remote', 'USD', 'remote', 'US'],
+  ])('reads "%s" (%s, %s) as %s', (locationText, salaryCurrency, workplaceType, cc) => {
+    expect(processLocation(job({ locationText, salaryCurrency, workplaceType } as Partial<ScrapedJobInput>)).countryCode).toBe(cc)
+  })
+
+  it('still gives a remote job at a city outside the US and Canada no country', () => {
+    expect(processLocation(job({ locationText: 'Brussels', salaryCurrency: 'EUR', workplaceType: 'remote' } as Partial<ScrapedJobInput>)).countryCode).toBeNull()
+    expect(processLocation(job({ locationText: 'Anywhere', salaryCurrency: 'USD', workplaceType: 'remote' } as Partial<ScrapedJobInput>)).countryCode).toBeNull()
+    // A state code in the bracket is not the city's country.
+    expect(processLocation(job({ locationText: 'Paris (TX)', workplaceType: 'onsite' } as Partial<ScrapedJobInput>)).countryCode).not.toBe('FR')
+  })
+})

@@ -115,7 +115,10 @@ describe('ATS sync lookups', () => {
 
     const result = await upsertJobsForCompanyFromAts(company, [posting('x1')])
 
-    expect(findFirst).toHaveBeenCalledTimes(1)
+    // One lookup by apply link, then one check that no other row holds the title-and-place key the copy is given.
+    expect(findFirst.mock.calls.filter(([a]: any) => a.where.applyUrl)).toHaveLength(1)
+    expect(findFirst.mock.calls.filter(([a]: any) => a.where.dedupeKey)).toHaveLength(1)
+    expect(findFirst).toHaveBeenCalledTimes(2)
     expect(upsert).not.toHaveBeenCalled()
     expect(result.updated).toBe(1) // the ATS posting takes over the board copy
     expect(update.mock.calls[0][0].where).toEqual({ id: copy.id })

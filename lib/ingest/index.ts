@@ -617,7 +617,7 @@ async function upgradeJob(
     // Update source info
     source: input.source,
     sourcePriority: priority,
-    dedupeKey,
+    dedupeKey: await dedupeKeyToStore(existing, company, dedupeKey),
     externalId: input.externalId,
     isUnverifiedBoardJob: false, // Upgraded jobs are verified
 
@@ -727,14 +727,15 @@ async function refreshJob(
   dedupeKey: string,
 ): Promise<IngestResult> {
   const sourceExpiresAt = getSourceExpirationDate(input)
+  // A job stored under an ATS identifier as its company moves to the real company once the name is recovered.
+  const relink = relinkToRepairedCompany(existing, company, dedupeKey)
+  if (relink.dedupeKey) relink.dedupeKey = await dedupeKeyToStore(existing, company, relink.dedupeKey)
   const updateData: any = {
     lastSeenAt: new Date(),
     updatedAt: new Date(),
     isExpired: false,
     shortId: getShortStableIdForJobId(existing.id),
-    // A job stored under an ATS identifier as its company moves to the real company once the name is recovered. If a
-    // job with the same title and place already existed there it would have been matched first, so this cannot collide.
-    ...relinkToRepairedCompany(existing, company, dedupeKey),
+    ...relink,
   }
 
   // Fill in a missing description, or replace a truncated preview with the full text
@@ -902,6 +903,24 @@ async function refreshJob(
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+/**
+ * The key to write on a stored job, or undefined (leave its key alone) when another row already holds it: (companyId,
+ * dedupeKey) is unique. A re-posted job is matched to the live copy with its apply link while the old posting's row keeps
+ * the title-and-place key, so writing it failed on every sync. The copy is found again by its (source, externalId).
+ */
+async function dedupeKeyToStore(
+  existing: IngestExistingJob,
+  company: ResolvedCompany,
+  dedupeKey: string,
+): Promise<string | undefined> {
+  if (existing.companyId === company.id && existing.dedupeKey === dedupeKey) return dedupeKey
+  const holder = await prisma.job.findFirst({
+    where: { companyId: company.id, dedupeKey, id: { not: existing.id } },
+    select: { id: true },
+  })
+  return holder ? undefined : dedupeKey
+}
 
 function existingJobSelect() {
   return {
@@ -1401,8 +1420,19 @@ export function processLocation(input: ScrapedJobInput) {
   // England), and the euro never names a country ("Kerestinec, HR" is in Croatia).
   // "Greater Hamburg Area", "Greater Munich Metropolitan Area" (LinkedIn's names for a city's area) are that city.
   const metroCity = (s: string | null) => s?.replace(/^greater\s+/i, '').replace(/\s+(?:metropolitan\s+|metro\s+)?area$/i, '') ?? null
+  // "Dortmund (DE)", "Dublin (NOCC)": a note in brackets after the city (2026-12-28 database audit, missing_country). A
+  // two-letter code in the bracket must be the city's own country ("Paris (TX)" is not Paris, France).
+  const bracketedCity = (s: string | null): string | null => {
+    const m = s?.match(/^(.+?)\s*\(([^()]*)\)\s*$/)
+    if (!m) return null
+    const cc = countryFromCity(m[1])
+    return cc && (!/^[a-z]{2}$/i.test(m[2].trim()) || m[2].trim().toUpperCase() === cc) ? cc : null
+  }
   const byCity =
-    countryFromCity(location.city) ?? countryFromCity(location.country) ?? countryFromCity(metroCity(location.city)) // "Mitte, Berlin": the last segment is a city
+    countryFromCity(location.city) ??
+    countryFromCity(location.country) ?? // "Mitte, Berlin": the last segment is a city
+    countryFromCity(metroCity(location.city)) ??
+    bracketedCity(location.city)
   // The source's own stated country (Workday, Oracle, freehire with one listed country) places "Barmen, Wuppertal",
   // "Rotterdam - Hofplein 19" or a remote "Chicago" that the text alone cannot (quality finding `missing_country`,
   // 2026-11-25). It comes after the text, so a country the text names still wins; and a remote job whose text names no
