@@ -59,13 +59,28 @@ export function regionCountsFromRows(regions: readonly RegionRef[], rows: readon
   })
 }
 
+/**
+ * The Location list offers countries and "Anywhere in the world" side by side, and picking one replaces the other. A
+ * worldwide job has no country, so counting one with the other still on always gave 0: with Spain on, the worldwide option
+ * disappeared, and with worldwide on, every country did. Each is counted without the other.
+ */
+export function countryFacetInput(base: JobQueryInput): JobQueryInput {
+  return { ...base, countryCode: undefined, remoteRegion: base.remoteRegion === 'global' ? undefined : base.remoteRegion }
+}
+
+/** As picking a region does in the panel: a hybrid or on-site choice is dropped, and for "global" the country too. */
+function regionFacetInput(base: JobQueryInput, slug: string): JobQueryInput {
+  if (slug !== 'global') return { ...base, remoteRegion: slug }
+  return { ...base, remoteRegion: slug, countryCode: undefined, remoteMode: base.remoteMode === 'remote' ? 'remote' : undefined }
+}
+
 /** The counts as separate queries, as the pages ran them before (used when a work type or region filter is chosen). */
 async function loadSeparately(base: JobQueryInput, regions: readonly RegionRef[]): Promise<FacetCounts> {
   const [remote, hybrid, onsite, regionCounts] = await Promise.all([
     prisma.job.count({ where: buildWhere({ ...base, remoteMode: 'remote' }) }),
     prisma.job.count({ where: buildWhere({ ...base, remoteMode: 'hybrid' }) }),
     prisma.job.count({ where: buildWhere({ ...base, remoteMode: 'onsite' }) }),
-    Promise.all(regions.map((r) => prisma.job.count({ where: buildWhere({ ...base, remoteRegion: r.slug }) }))),
+    Promise.all(regions.map((r) => prisma.job.count({ where: buildWhere(regionFacetInput(base, r.slug)) }))),
   ])
   return { workTypes: { remote, hybrid, onsite }, regions: regionCounts }
 }
@@ -76,11 +91,13 @@ export async function loadWorkTypeAndRegionCounts(base: JobQueryInput, regions: 
   if (!canMerge) return loadSeparately(base, regions)
 
   const where = buildWhere({ ...base, remoteMode: undefined, remoteRegion: undefined })
-  const [modeGroups, noCountryGroups] = await Promise.all([
+  const globalIndex = base.countryCode ? regions.findIndex((r) => r.slug === 'global') : -1
+  const [modeGroups, noCountryGroups, worldwide] = await Promise.all([
     prisma.job.groupBy({ by: ['remoteMode', 'remote', 'countryCode', 'remoteRegion'], where, _count: { _all: true } }),
     regions.length
       ? prisma.job.groupBy({ by: ['remoteRegion', 'locationRaw'], where: { AND: [where, REMOTE_JOB_CLAUSE, { countryCode: null }] }, _count: { _all: true } })
       : Promise.resolve([]),
+    globalIndex >= 0 ? prisma.job.count({ where: buildWhere(regionFacetInput(base, 'global')) }) : null,
   ])
   const rows: ModeRow[] = modeGroups.map((g) => ({
     remoteMode: g.remoteMode,
@@ -90,5 +107,7 @@ export async function loadWorkTypeAndRegionCounts(base: JobQueryInput, regions: 
     count: g._count._all,
   }))
   const noCountry: NoCountryRow[] = noCountryGroups.map((g) => ({ remoteRegion: g.remoteRegion, locationRaw: g.locationRaw, count: g._count._all }))
-  return { workTypes: workTypesFromRows(rows), regions: regionCountsFromRows(regions, rows, noCountry) }
+  const regionCounts = regionCountsFromRows(regions, rows, noCountry)
+  if (worldwide !== null) regionCounts[globalIndex] = worldwide
+  return { workTypes: workTypesFromRows(rows), regions: regionCounts }
 }

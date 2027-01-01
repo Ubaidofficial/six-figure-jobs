@@ -16,9 +16,9 @@ import { buildSliceCanonicalPath } from '../lib/seo/canonical'
 import { HomeFAQ } from './pageFAQ'
 import { DEFAULT_TTL_MS, memoAsync } from '@/lib/cache/memo'
 import { CATEGORY_LINKS } from '@/lib/constants/category-links'
-import { LOCATIONS } from '@/lib/constants/homepage'
+import { countryOptions } from '@/lib/jobs/locationOptions'
 import { SALARY_TIERS, tierQueryInput, type SalaryTierId } from '@/lib/jobs/salaryTiers'
-import { countryCodeToSlug, slugToCountryCode } from '@/lib/seo/countrySlug'
+import { countryCodeToSlug } from '@/lib/seo/countrySlug'
 import { Hero } from '@/components/home/Hero'
 import { HeroFilters } from '@/components/home/HeroFilters'
 import { loadSalarySnapshot } from '@/lib/jobs/salarySnapshot'
@@ -635,12 +635,8 @@ export default async function HomePage() {
       >
         <HeroFilters
           roles={ROLE_OPTIONS.map((o) => ({ value: o.slug, label: o.label }))}
-          // /jobs filters on ISO codes (`country=US`); the slugs sent before were ignored there. "Remote Only" is covered
-          // by the Remote group of the same list.
-          locations={LOCATIONS.flatMap((l) => {
-            const code = slugToCountryCode(l.code)
-            return code ? [{ value: code, label: l.label }] : []
-          })}
+          // /jobs filters on ISO codes (`country=US`).
+          locations={countryOptions(siteCounts?.byCountry)}
           remoteRegions={HERO_REMOTE_REGIONS}
           counts={
             siteCounts
