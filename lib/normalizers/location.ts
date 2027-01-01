@@ -361,9 +361,12 @@ const US_STATE_NAMES = new Set([
  * the whole text unread. (Quality finding `missing_country`, 2026-11-30 and 2026-12-07.)
  */
 export function namesOnlyUsStates(text: string | null | undefined): boolean {
+  // "Northern California", "Upstate New York": a regional word before a state's name (2027-01-01 snapshot,
+  // missing_country). Names only, never a code, and a state that is itself a direction ("North Carolina") reads as it is.
+  const stateName = (p: string) => p.toLowerCase().replace(/^(?:northern|southern|eastern|western|central|upstate|downstate)\s+/, '')
   const isState = (p: string) =>
     (/^[A-Za-z]{2}$/.test(p) && p.toUpperCase() !== 'IN' && US_STATE_CODES.has(p.toUpperCase())) ||
-    (p.toLowerCase() !== 'georgia' && US_STATE_NAMES.has(p.toLowerCase()))
+    (stateName(p) !== 'georgia' && US_STATE_NAMES.has(stateName(p)))
   const city = /^[A-Za-z][A-Za-z .'-]*$/
   // "Crystal Lake IL": a city with its state code after a space (upper case, so "or" and "in" are not read as codes).
   const cityAndCode = (p: string) => {
@@ -374,7 +377,8 @@ export function namesOnlyUsStates(text: string | null | undefined): boolean {
   const segments = String(text ?? '')
     .replace(/\b(?:remote|hybrid|only|based)\b/gi, ' ')
     .replace(/\bor\b/g, ' ') // lower case only: "OR" is Oregon
-    .split(/[;|/()]|\s-\s?|-\s/)
+    // "&" separates too: "Minnesota & Wisconsin" (2027-01-01 snapshot).
+    .split(/[;|/()&]|\s-\s?|-\s/)
   for (const segment of segments) {
     const parts = segment.split(',').map((p) => p.trim()).filter(Boolean)
     for (let i = 0; i < parts.length; i++) {
