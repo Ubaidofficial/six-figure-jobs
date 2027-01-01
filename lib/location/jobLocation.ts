@@ -125,8 +125,8 @@ const COUNTRY_ALIASES: Record<string, string> = {
 // Words that sit next to a country in a remote job's text ("Remote - US", "Canada (Remote)", "Remote in the U.S.").
 // "Florida remote work", "Remote/Home Colorado", "TN - Tennessee - Field", "Remote: West Coast US", "Midwest US" (2026-12-02
 // audit): the work words, and a coast or the Midwest beside the country, which name no other place.
-// "within": "London or remote within the UK" (missing_country, 2026-12-13). "anywhere": "Anywhere in the US- Remote" (2026-12-28).
-const FILLER = /\b(?:remote|virtual|hybrid|anywhere|in|within|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
+// "within": "London or remote within the UK" (missing_country, 2026-12-13). "anywhere": "Anywhere in the US- Remote" (2026-12-28). "office": "Singapore Office" (2027-01-01).
+const FILLER = /\b(?:remote|virtual|hybrid|anywhere|office|in|within|the|only|based|work from home|wfh|work|home|field|(?:east|west) coast|midwest)\b/g
 
 /**
  * Location text that says nothing about a place: hiring systems fill the field with instructions or placeholders

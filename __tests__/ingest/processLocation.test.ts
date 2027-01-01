@@ -420,3 +420,22 @@ describe('more places read (2026-12-28)', () => {
     expect(processLocation(job({ locationText: 'Paris (TX)', workplaceType: 'onsite' } as Partial<ScrapedJobInput>)).countryCode).not.toBe('FR')
   })
 })
+
+// 2027-01-01 quality snapshot (missing_country): US states joined by "&" or with a regional word before them, and
+// "<country> Office".
+describe('more places read (2027-01-01)', () => {
+  it.each([
+    ['Minnesota & Wisconsin', 'USD', 'remote', 'US'],
+    ['Northern California', 'USD', 'remote', 'US'],
+    ['Upstate New York', 'USD', 'remote', 'US'],
+    ['Singapore Office', 'SGD', 'hybrid', 'SG'],
+  ])('reads "%s" (%s, %s) as %s', (locationText, salaryCurrency, workplaceType, cc) => {
+    expect(processLocation(job({ locationText, salaryCurrency, workplaceType } as Partial<ScrapedJobInput>)).countryCode).toBe(cc)
+  })
+
+  it('still needs dollar pay for states, and leaves a state that starts with a direction as it is', () => {
+    expect(processLocation(job({ locationText: 'Northern California', salaryCurrency: 'EUR', workplaceType: 'remote' } as Partial<ScrapedJobInput>)).countryCode).toBeNull()
+    expect(processLocation(job({ locationText: 'North Carolina', salaryCurrency: 'USD', workplaceType: 'remote' } as Partial<ScrapedJobInput>)).countryCode).toBe('US')
+    expect(processLocation(job({ locationText: 'Georgia & Armenia', salaryCurrency: 'USD', workplaceType: 'remote' } as Partial<ScrapedJobInput>)).countryCode).toBeNull()
+  })
+})
