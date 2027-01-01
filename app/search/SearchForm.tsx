@@ -14,18 +14,11 @@ import styles from './SearchForm.module.css'
 
 type Option = { value: string; label: string }
 
-const LOCATIONS: Option[] = [
+// Before the countries. "global" is a remote region: the page moves it to `remoteRegion` (normalizeSearchParams).
+const ANYWHERE: Option[] = [
   { value: '', label: 'All locations' },
+  { value: 'global', label: 'Anywhere in the world (remote)' },
   { value: 'remote', label: 'Remote only' },
-  { value: 'US', label: 'United States' },
-  { value: 'GB', label: 'United Kingdom' },
-  { value: 'CA', label: 'Canada' },
-  { value: 'DE', label: 'Germany' },
-  { value: 'IE', label: 'Ireland' },
-  { value: 'CH', label: 'Switzerland' },
-  { value: 'SG', label: 'Singapore' },
-  { value: 'AU', label: 'Australia' },
-  { value: 'NZ', label: 'New Zealand' },
 ]
 
 const WORK: Option[] = [
@@ -45,7 +38,6 @@ function salaryOptions(location: string): Option[] {
 
 const REGIONS: Option[] = [
   { value: '', label: 'Any' },
-  { value: 'global', label: 'Global' },
   { value: 'us-only', label: 'US only' },
   { value: 'canada', label: 'Canada' },
   { value: 'emea', label: 'EMEA' },
@@ -95,6 +87,7 @@ function Select({
 }
 
 export function SearchForm({
+  countries,
   q,
   hasRole,
   location,
@@ -103,6 +96,7 @@ export function SearchForm({
   remoteRegion,
   seniority,
 }: {
+  countries: Option[]
   q: string
   hasRole: boolean
   location: string
@@ -111,6 +105,8 @@ export function SearchForm({
   remoteRegion: string
   seniority: string
 }) {
+  // Shown in the Location list only, so that picking a country there replaces it.
+  const worldwide = remoteRegion === 'global'
   // The filters that are set to something other than their "any" choice, as the selects below show them.
   const activeCount = [location, remoteMode, remoteRegion, seniority].filter(Boolean).length + (minSalary > 100000 ? 1 : 0)
 
@@ -145,8 +141,8 @@ export function SearchForm({
         {/* Long lists stay native selects; short ones are pills, as on the homepage and the listing sidebar. */}
         <div className={styles.panel}>
           <div className={styles.selects}>
-            <Select id="location" label="Location" options={LOCATIONS} value={location} />
-            <Select id="remoteRegion" label="Remote region" options={REGIONS} value={remoteRegion} />
+            <Select id="location" label="Location" options={[...ANYWHERE, ...countries]} value={location || (worldwide ? 'global' : '')} />
+            <Select id="remoteRegion" label="Remote region" options={REGIONS} value={worldwide ? '' : remoteRegion} />
           </div>
           <div className={styles.pillGroups}>
             <FilterPills legend="Work arrangement" name="remoteMode" options={WORK} defaultValue={remoteMode} />
