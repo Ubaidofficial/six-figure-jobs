@@ -1,5 +1,5 @@
 import { COMPANY_SIZE_BUCKETS, loadLevelSizeCounts } from '../../lib/jobs/levelSizeFacets'
-import { loadWorkTypeAndRegionCounts, regionCountsFromRows, workTypesFromRows, type ModeRow, type NoCountryRow } from '../../lib/jobs/listingFacets'
+import { countryFacetInput, loadWorkTypeAndRegionCounts, regionCountsFromRows, workTypesFromRows, type ModeRow, type NoCountryRow } from '../../lib/jobs/listingFacets'
 import { LISTING_REMOTE_REGIONS } from '../../lib/jobs/remoteRegions'
 import { prisma } from '../../lib/prisma'
 
@@ -102,6 +102,34 @@ describe('loadWorkTypeAndRegionCounts', () => {
     expect(job.count).toHaveBeenCalledTimes(3 + LISTING_REMOTE_REGIONS.length)
     expect(out.workTypes).toEqual({ remote: 1, hybrid: 1, onsite: 1 })
     expect(out.regions).toHaveLength(LISTING_REMOTE_REGIONS.length)
+  })
+})
+
+// Location list: with Spain on, "Anywhere in the world" counted 0 and disappeared; with it on, every country did.
+describe('worldwide and a country are counted without each other', () => {
+  const globalIndex = LISTING_REMOTE_REGIONS.findIndex((r) => r.slug === 'global')
+  beforeEach(() => {
+    job.count.mockReset().mockResolvedValue(18)
+    job.groupBy.mockReset().mockResolvedValue([])
+  })
+
+  it('counts worldwide jobs without the picked country', async () => {
+    const out = await loadWorkTypeAndRegionCounts({ page: 1, pageSize: 1, countryCode: 'ES' }, LISTING_REMOTE_REGIONS)
+    expect(out.regions[globalIndex]).toBe(18)
+    expect(job.count).toHaveBeenCalledTimes(1)
+    expect(job.count.mock.calls[0][0].where.countryCode).toBeUndefined()
+  })
+
+  it('does so with a work type on too, and keeps the country for the other regions', async () => {
+    await loadWorkTypeAndRegionCounts({ page: 1, pageSize: 1, countryCode: 'ES', remoteMode: 'hybrid' }, LISTING_REMOTE_REGIONS)
+    const wheres = job.count.mock.calls.slice(3).map(([arg]) => arg.where)
+    expect(wheres[globalIndex].countryCode).toBeUndefined()
+    expect(wheres.filter((w) => w.countryCode === 'ES')).toHaveLength(LISTING_REMOTE_REGIONS.length - 1)
+  })
+
+  it('counts countries without "global", but inside any other region', () => {
+    expect(countryFacetInput({ page: 1, pageSize: 1, countryCode: 'ES', remoteRegion: 'global' })).toMatchObject({ countryCode: undefined, remoteRegion: undefined })
+    expect(countryFacetInput({ page: 1, pageSize: 1, remoteRegion: 'europe' })).toMatchObject({ remoteRegion: 'europe' })
   })
 })
 

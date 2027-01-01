@@ -24,7 +24,7 @@ import { dropEmptyRoleBandLinks } from '../../lib/jobs/bandLinks'
 import { formatRelativeTime } from '@/lib/utils/time'
 import { parseJobsListing } from '@/lib/jobs/jobsListQuery'
 import { loadLevelSizeCounts } from '@/lib/jobs/levelSizeFacets'
-import { loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
+import { countryFacetInput, loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
 import { SponsorStrip } from '@/components/sponsors/SponsorStrip'
 import { loadSponsorSlots } from '@/lib/sponsors/slots'
 import { displayKeyword } from '@/lib/search/displayKeyword'
@@ -396,7 +396,7 @@ export default async function JobsIndexPage({
         prisma.job.groupBy({
           by: ['countryCode'],
           where: {
-            ...buildWhere({ ...baseFacetInput, countryCode: undefined }),
+            ...buildWhere(countryFacetInput(baseFacetInput)),
             countryCode: { not: null },
           },
           _count: { _all: true },

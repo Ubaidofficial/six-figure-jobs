@@ -16,7 +16,7 @@ import {
 import { JobsUnavailablePage } from '@/components/runtime/FallbackPresets'
 import { DEFAULT_TTL_MS, memoAsync, stableKey } from '@/lib/cache/memo'
 import { loadLevelSizeCounts } from '@/lib/jobs/levelSizeFacets'
-import { loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
+import { countryFacetInput, loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
 import { prisma } from '@/lib/prisma'
 import { buildWhere, queryJobsCached, type JobQueryInput, type JobWithCompany } from '@/lib/jobs/queryJobs'
 import { LISTING_REMOTE_REGIONS, normalizeRemoteRegionSlug } from '@/lib/jobs/remoteRegions'
@@ -242,7 +242,7 @@ export async function SalaryTierTemplate({
     (prisma.job.groupBy as any)({
       by: ['countryCode'],
       where: {
-        ...buildWhere({ ...baseFacetInput, countryCode: undefined }),
+        ...buildWhere(countryFacetInput(baseFacetInput)),
         countryCode: { not: null },
       },
       _count: { _all: true },

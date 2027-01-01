@@ -12,6 +12,8 @@ import {
 import { withRuntimeFallback } from '@/lib/runtime/fallback'
 import JobList from '../components/JobList'
 import { SearchForm } from './SearchForm'
+import { countryOptions } from '../../lib/jobs/locationOptions'
+import { loadSiteCounts } from '../../lib/jobs/siteCounts'
 import { parseSearchQuery } from '../../lib/jobs/nlToFilters'
 import { leftoverTokens } from '../../lib/search/leftover'
 import { SITE_NAME, getSiteUrl } from '../../lib/seo/site'
@@ -110,9 +112,15 @@ function normalizeSearchParams(sp: SearchParams): SearchParams {
 
   const q = normalizeFreeText(getParam(sp, 'q'))
   const role = normalizeKeyword(getParam(sp, 'role'))
-  const location = normalizeLocation(getParam(sp, 'location'))
-  const remoteMode = normalizeKeyword(getParam(sp, 'remoteMode'))
-  const remoteRegion = normalizeKeyword(getParam(sp, 'remoteRegion'))
+  const rawLocation = normalizeLocation(getParam(sp, 'location'))
+  const rawRemoteRegion = normalizeKeyword(getParam(sp, 'remoteRegion'))
+  // "Anywhere in the world" is in the Location list but is a remote region; a worldwide job has no country, so a country
+  // picked together with it wins (both would match nothing).
+  const worldwide = rawLocation === 'global'
+  const location = worldwide ? undefined : rawLocation
+  const remoteRegion = worldwide ? 'global' : rawRemoteRegion === 'global' && resolveCountryCode(location) ? undefined : rawRemoteRegion
+  const remoteModeRaw = normalizeKeyword(getParam(sp, 'remoteMode'))
+  const remoteMode = remoteRegion === 'global' && remoteModeRaw !== 'remote' ? undefined : remoteModeRaw
   const seniority = normalizeKeyword(getParam(sp, 'seniority'))
 
   if (q) normalized.q = q
@@ -286,7 +294,9 @@ export default async function SearchPage({ searchParams }: PageProps) {
 
   const resolvedLocation = location || aiFilters.countryCode || ''
   const resolvedRemoteMode = remoteMode || normalizeRemoteMode(aiFilters.remoteMode)
-  const resolvedRemoteRegion = remoteRegion || aiFilters.remoteRegion || ''
+  // "anywhere" in the query text gives way to a country, as in normalizeSearchParams.
+  const inferredRegion = aiFilters.remoteRegion === 'global' && resolveCountryCode(resolvedLocation) ? '' : aiFilters.remoteRegion
+  const resolvedRemoteRegion = remoteRegion || inferredRegion || ''
   const resolvedSeniority = seniority || aiFilters.experienceLevel || ''
   // Roles guessed from free text are not used as filters: the guess maps skills to roles ("react" -> frontend + mobile
   // engineer, "data engineer" -> ... + recruiter) and then drops the words, so "react" found 1 job here and 84 from
@@ -328,6 +338,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
       })
 
       const jobs = data.jobs as JobWithCompany[]
+      const countries = countryOptions(await loadSiteCounts().then((c) => c.byCountry, () => []))
       const hasNextPage = data.page * PAGE_SIZE < data.total
       const hasPrevPage = page > 1
       const paginationState: SearchParams = {
@@ -347,6 +358,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
       {/* Search Form */}
       <div className="glass soft-shadow mb-6 rounded-2xl p-4 md:z-30 md:mb-10 md:p-6 [@media(min-width:1024px)_and_(min-height:800px)]:sticky lg:top-[72px] min-[1360px]:top-[96px]">
         <SearchForm
+          countries={countries}
           q={q}
           hasRole={Boolean(role)}
           location={resolvedLocation}
