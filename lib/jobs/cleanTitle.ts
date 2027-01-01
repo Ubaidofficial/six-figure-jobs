@@ -16,7 +16,8 @@ const AMOUNT = String.raw`[$£€]?(?:\d(?:[.,]\d{3})+|\d{2,3}(?:[.,]\d{3})*)(?:
 // "Up to $130,000 annually", "$400k - $500k salary", "$400K–$500K+ Potential", "$150,000-$300,000 CAD", "Upto $400,000"
 // (2026-12-14 database audit, odd_title).
 // "Salary - $160,000", "Salary: $120k" (2026-12-26 database audit, odd_title).
-const PAY = String.raw`(?:salary\s*[:\-–]?\s*)?(?:(?:up\s*)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?|annually|salary|potential|USD|CAD|EUR|GBP))?!?`
+// A plus with nothing after it: "$280K–$320K Base +" (2026-12-31 database audit, odd_title).
+const PAY = String.raw`(?:salary\s*[:\-–]?\s*)?(?:(?:up\s*)?to\s+|from\s+|starting(?:\s+at)?\s+)?${AMOUNT}(?:\s?(?:-|–|to)\s?${AMOUNT})?\+?(?:\s?(?:\/\s?(?:yr|year|hr|hour)|per (?:year|hour)|an? (?:year|hour|hr)|\(?(?:base|DOE)\)?|annually|salary|potential|USD|CAD|EUR|GBP)(?:\s?\+)?)?!?`
 // What may follow the pay itself: "+ equity", "+ Competitive equity", "plus Bonus", "base plus bonus and equity"
 // (2026-12-07 quality snapshot, odd_title). Only at the very end of what it is tried on: the first version took everything
 // after it ("£90k–£100k + Uncapped Commission – UK (Remote)" became "Sales Director"). "+ Productivity Incentives"
