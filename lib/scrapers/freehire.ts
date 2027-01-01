@@ -590,7 +590,7 @@ export class DataLinksRefused extends Error {}
 
 /**
  * GET a freehire API path with the key, through the link pace (linkSlot): the JSON, or null on a 404. A 401/403 throws
- * DataLinksRefused, a 429 waits as freehire asks, a dropped connection is retried.
+ * DataLinksRefused, a 429 waits as freehire asks, a 502/503/504 or a dropped connection is retried.
  */
 async function freehireGet<T>(url: string): Promise<T | null> {
   for (let attempt = 0; ; attempt++) {
@@ -607,6 +607,12 @@ async function freehireGet<T>(url: string): Promise<T | null> {
         const decision = decideRateLimitWait(response.headers?.['retry-after'])
         if (decision.action === 'give-up') throw new Error(`freehire /data/jobs rate limit: asked to wait ${decision.seconds}s`)
         await sleep(decision.seconds * 1000)
+        continue
+      }
+      // One 503 on one job failed its whole market on 2027-01-01 15:29, so that run's closed-job checks never ran.
+      if (response?.status && SERVER_RETRY_STATUSES.has(response.status) && attempt < SERVER_RETRY_WAITS_MS.length) {
+        console.warn(`[freehire] ${response.status} on ${url}, retrying (attempt ${attempt + 1})`)
+        await sleep(SERVER_RETRY_WAITS_MS[attempt])
         continue
       }
       const code = (error as { code?: string }).code

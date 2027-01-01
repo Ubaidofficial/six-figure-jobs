@@ -65,6 +65,40 @@ describe('freehire employer links from /data/jobs', () => {
     expect(r.errors).toEqual([])
   })
 
+  it.each([502, 503, 504])('retries a short freehire outage (%i) on one job instead of failing its market (the 2027-01-01 15:19 sync)', async (status) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    let calls = 0
+    get.mockImplementation(async (url: string) => {
+      if (!url.includes('/data/jobs/')) return search([rec(1)])
+      calls++
+      if (calls <= 2) throw Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, headers: {} } })
+      return { data: { data: { url: 'https://jobs.ashbyhq.com/acme/1' } } }
+    })
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.errors).toEqual([])
+    expect(r.inputs.map((i) => i.applyUrl)).toEqual(['https://jobs.ashbyhq.com/acme/1'])
+    expect(calls).toBe(3)
+    warn.mockRestore()
+  })
+
+  it('stops after three retries and reports the market when freehire stays down', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    let searches = 0
+    let reads = 0
+    get.mockImplementation(async (url: string) => {
+      if (!url.includes('/data/jobs/')) return search(searches++ === 0 ? [rec(1)] : [])
+      reads++
+      throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, headers: {} } })
+    })
+    const r = await withImmediateTimers(() => collectFreehireJobs({ since, withDescriptionPay: false }))
+    expect(r.errors).toHaveLength(1)
+    expect(r.errors[0]).toMatch(/503/)
+    expect(reads).toBe(4)
+    warn.mockRestore()
+    err.mockRestore()
+  })
+
   it('lists jobs under freehire\'s redirect when the key has no API plan (/data/jobs answers 403), asking /data/jobs once', async () => {
     const redirect = (i: number) => `https://freehire.me/api/v1/go/slug-${i}?src=web`
     get.mockImplementation(async (url: string) => {
