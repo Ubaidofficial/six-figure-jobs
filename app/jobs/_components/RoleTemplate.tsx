@@ -19,7 +19,7 @@ import { buildLogoUrl } from '@/lib/companies/logo'
 import { DEFAULT_TTL_MS, memoAsync, stableKey } from '@/lib/cache/memo'
 import { salaryFilterAmount, salaryFilterCurrency } from '@/lib/jobs/salaryFilter'
 import { loadLevelSizeCounts } from '@/lib/jobs/levelSizeFacets'
-import { loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
+import { countryFacetInput, loadWorkTypeAndRegionCounts } from '@/lib/jobs/listingFacets'
 import { isPlainRoleInput, loadRoleFacets } from '@/lib/jobs/roleFacetCube'
 import { toPublicJob } from '@/lib/jobs/publicJob'
 import { prisma } from '@/lib/prisma'
@@ -321,7 +321,7 @@ export async function RoleTemplate({
     (prisma.job.groupBy as any)({
       by: ['countryCode'],
       where: {
-        ...buildWhere({ ...baseFacetInput, countryCode: undefined }),
+        ...buildWhere(countryFacetInput(baseFacetInput)),
         countryCode: { not: null },
       },
       _count: { _all: true },

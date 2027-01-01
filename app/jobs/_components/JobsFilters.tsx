@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 
+import Link from '@/components/ui/Link'
 import { RegionMark } from '@/components/ui/RegionMark'
 import { remoteRegionDef } from '@/lib/jobs/remoteRegions'
 import { CountryFlag } from '@/components/ui/CountryFlag'
@@ -238,13 +239,29 @@ export function JobsFiltersPanel({
     })
 
   // A region means remote work; a hybrid or on-site choice would leave nothing to show.
-  const setRegion = (value: string | null, clearCountry = false) =>
+  // "Anywhere in the world" and a country exclude each other (a worldwide job has no country): picking one drops the other.
+  const setRegion = (value: string | null) =>
     update((next) => {
       if (value) next.set('remoteRegion', value)
       else next.delete('remoteRegion')
       if (value && next.get('remoteMode') !== 'remote') next.delete('remoteMode')
-      if (clearCountry) next.delete('country')
+      if (value === 'global') next.delete('country')
     })
+
+  const setCountry = (code: string | null) =>
+    update((next) => {
+      if (code) next.set('country', code)
+      else next.delete('country')
+      if (code && next.get('remoteRegion') === 'global') next.delete('remoteRegion')
+    })
+
+  // A country page's country is its address, so leaving it is a link to /jobs, with the other filters kept.
+  const worldwideHref = () => {
+    const next = new URLSearchParams(searchParams.toString())
+    for (const p of ['page', 'country', 'remoteMode']) next.delete(p)
+    next.set('remoteRegion', 'global')
+    return `/jobs?${next.toString()}`
+  }
 
   const clearAll = () =>
     update((next) => {
@@ -311,18 +328,26 @@ export function JobsFiltersPanel({
 
         <Section title="Location" open>
           {locationPreset ? (
-            <p className={styles.pinned}>
-              <CountryFlag code={locationPreset.countryCode} className="mr-1.5" />
-              {locationPreset.label} (this page)
-            </p>
+            <>
+              <p className={styles.pinned}>
+                <CountryFlag code={locationPreset.countryCode} className="mr-1.5" />
+                {locationPreset.label} (this page)
+              </p>
+              <Link href={worldwideHref()} rel="nofollow" className={styles.option}>
+                <span className={styles.name}>
+                  <RegionMark mark="globe" className="mr-1.5" />Anywhere in the world
+                </span>
+              </Link>
+            </>
           ) : (
             <>
               {/* "Anywhere in the world" where people look for it: the same filter as Remote region > global. */}
-              {worldwide && (worldwide.count > 0 || selectedRemoteRegion === 'global') ? (
+              {worldwide ? (
                 <Option
                   on={selectedRemoteRegion === 'global'}
-                  count={worldwide.count}
-                  onClick={() => setRegion(selectedRemoteRegion === 'global' ? null : 'global', true)}
+                  // With a salary step on, the count is in the picked country's currency, which the click changes.
+                  count={selectedCountry && minSalary > 100_000 ? undefined : worldwide.count}
+                  onClick={() => setRegion(selectedRemoteRegion === 'global' ? null : 'global')}
                 >
                   <RegionMark mark="globe" className="mr-1.5" />Anywhere in the world
                 </Option>
@@ -336,7 +361,7 @@ export function JobsFiltersPanel({
                   const code = c.value.toUpperCase()
                   const on = code === selectedCountry
                   return (
-                    <Option key={code} on={on} count={c.count} onClick={() => set('country', on ? null : code)}>
+                    <Option key={code} on={on} count={c.count} onClick={() => setCountry(on ? null : code)}>
                       <CountryFlag code={code} className="mr-1.5" />
                       {countryName(code) ?? code}
                     </Option>
